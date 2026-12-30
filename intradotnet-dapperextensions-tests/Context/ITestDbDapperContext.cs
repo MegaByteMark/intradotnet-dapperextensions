@@ -2,7 +2,7 @@ using IntraDotNet.DapperExtensions.Context;
 
 namespace IntraDotNet.DapperExtensions.Tests.Context;
 
-public interface ITestDbDapperContext :IDapperContext
+public interface ITestDbDapperContext : IDapperContext
 {
 
 }

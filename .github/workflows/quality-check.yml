@@ -40,11 +40,21 @@ jobs:
     - name: 🥇 Restore dependencies
       run: dotnet restore --locked-mode
 
+    - name: 🎨 Check formatting
+      run: dotnet format --verify-no-changes --no-restore
+
     - name: 👷 Build ${{ matrix.tfm }}
-      run: dotnet build --no-restore --framework ${{ matrix.tfm }}
+      run: dotnet build --no-restore --framework ${{ matrix.tfm }} -p:TreatWarningsAsErrors=true
 
     - name: 🧪 Run tests ${{ matrix.tfm }}
-      run: dotnet test --no-build --framework ${{ matrix.tfm }} --verbosity normal
+      run: dotnet test --no-build --framework ${{ matrix.tfm }} --verbosity normal --collect:"XPlat Code Coverage" --results-directory ./TestResults/${{ matrix.tfm }}
+
+    - name: 📊 Upload coverage ${{ matrix.tfm }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: coverage-${{ matrix.tfm }}
+        path: TestResults/${{ matrix.tfm }}/**/coverage.cobertura.xml
+        if-no-files-found: error
 
   pack:
     name: Pack
@@ -68,4 +78,4 @@ jobs:
       run: dotnet restore --locked-mode
 
     - name: 📦 Pack
-      run: dotnet pack intradotnet-dapperextensions/intradotnet-dapperextensions.csproj -c Release --no-restore -o ./artifacts
+      run: dotnet pack intradotnet-dapperextensions/intradotnet-dapperextensions.csproj -c Release --no-restore -p:TreatWarningsAsErrors=true -o ./artifacts

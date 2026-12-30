@@ -48,7 +48,14 @@ public class LocalSqlDapperContext : DapperContext, ILocalSqlDapperContext
 
 ## Registering the Dapper Context in Dependency Injection
 
-You can register your Dapper context in two ways.
+You can register your Dapper context in several ways. All registration overloads register the context as a **scoped** service.
+
+| Overload | Options behavior |
+| --- | --- |
+| `AddDapperContext<TDapperContext>(Action<DapperContextOptions>)` | Configures named options for the implementation type; no fallback to default options. |
+| `AddDapperContext<TDapperContext>()` | Reads named options for the implementation type, falling back to default/unnamed options when no connection string is configured. |
+| `AddDapperContext<TIDapperContext, TDapperContext>(Action<DapperContextOptions>)` | Registers under the interface and configures named options for the implementation type; no fallback to default options. |
+| `AddDapperContext<TIDapperContext, TDapperContext>()` | Registers under the interface and reads named options for the implementation type, falling back to default/unnamed options. |
 
 ### 1. Using a configuration action (like EF Core)
 
@@ -137,6 +144,33 @@ internal class Program
 ```
 
 When no named options are configured for a context, the library falls back to the default/unnamed `DapperContextOptions`. Named options configured through the configure-action overload take precedence.
+
+If you do not need an interface, the single-generic no-configure overload is also available:
+
+```csharp
+builder.Services.Configure<DapperContextOptions>(
+    builder.Configuration.GetSection("DapperContextOptions"));
+
+builder.Services.AddDapperContext<LocalSqlDapperContext>();
+```
+
+### 3. Manually configuring named options (advanced)
+
+Named options are keyed by the context implementation type's full name (`typeof(TDapperContext).FullName`, falling back to `Type.Name`). This is useful when you want to bind a named options section from configuration or share setup logic while still registering the context without a configure action:
+
+```csharp
+string optionsName = typeof(LocalSqlDapperContext).FullName
+    ?? typeof(LocalSqlDapperContext).Name;
+
+builder.Services.Configure<DapperContextOptions>(optionsName, options =>
+{
+    options.ConnectionString = builder.Configuration.GetConnectionString("LocalSql");
+});
+
+builder.Services.AddDapperContext<ILocalSqlDapperContext, LocalSqlDapperContext>();
+```
+
+The configure-action overloads are simpler for most cases; manual named options are mainly useful for advanced configuration scenarios.
 
 ## Injecting and Using the Dapper Context
 

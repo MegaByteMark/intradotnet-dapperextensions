@@ -9,7 +9,7 @@ namespace IntraDotNet.DapperExtensions.Context
     /// It provides a way to configure the context with options and get a database connection.
     /// The class implements the IDapperContext interface.
     /// </summary>
-    public abstract class DapperContext: IDapperContext
+    public abstract class DapperContext : IDapperContext
     {
         /// <summary>
         /// The options used to configure the Dapper context.

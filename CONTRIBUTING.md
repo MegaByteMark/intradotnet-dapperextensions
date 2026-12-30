@@ -4,7 +4,7 @@ Contributions are welcome! Please open an issue to discuss significant changes b
 
 ## Prerequisites
 
-- .NET SDK 11.x (required to build the `net11.0` target)
+- .NET SDK 11.x (required to build the `net11.0` target; the SDK version is pinned in `global.json`)
 - .NET 10 runtime (required to run the `net10.0` tests locally)
 - Git
 
@@ -60,6 +60,18 @@ The test suite uses unit tests with a fake `DbConnection`; Docker and a real dat
 - XML documentation generation is enabled for the library; public members should have valid XML docs and builds should remain warning-free.
 - Keep tests fast and independent of external services where possible.
 - Add or update tests for behavior changes.
+
+## Continuous Integration
+
+The `quality-check.yml` workflow runs on pushes and pull requests targeting `main` and `develop`. It:
+
+- restores dependencies with lock files enforced (`dotnet restore --locked-mode`);
+- verifies formatting with `dotnet format --verify-no-changes`;
+- builds each target framework with `TreatWarningsAsErrors=true`;
+- runs the tests for `net10.0` and `net11.0` with `XPlat Code Coverage` and uploads the coverage reports as workflow artifacts;
+- packs the library to verify packaging succeeds.
+
+The `publish.yml` workflow also builds and tests with `TreatWarningsAsErrors=true` before publishing.
 
 ## Release and Publishing
 

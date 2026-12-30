@@ -49,7 +49,7 @@ jobs:
         run: dotnet restore --locked-mode
 
       - name: Test
-        run: dotnet test --no-restore -c Release
+        run: dotnet test --no-restore -c Release -p:TreatWarningsAsErrors=true
 
       - name: Verify version
         shell: bash
@@ -79,7 +79,7 @@ jobs:
           echo "Publishing version $version"
 
       - name: Pack
-        run: dotnet pack intradotnet-dapperextensions/intradotnet-dapperextensions.csproj -c Release --no-restore --no-build -o ./artifacts
+        run: dotnet pack intradotnet-dapperextensions/intradotnet-dapperextensions.csproj -c Release --no-restore --no-build -p:TreatWarningsAsErrors=true -o ./artifacts
 
       - name: NuGet login (OIDC -> temp API key)
         id: login
