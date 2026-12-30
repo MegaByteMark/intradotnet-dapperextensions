@@ -195,4 +195,95 @@ public class DapperContextTests
     {
         Assert.Throws<ArgumentNullException>(() => new DapperContextOptions(null!));
     }
+
+    [Fact]
+    public void SingleConfigureGeneric_RegistersContext_AndUsesConnectionString()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddDapperContext<TestDbDapperContext>(options =>
+        {
+            options.ConnectionString = FirstConnectionString;
+        });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+
+        TestDbDapperContext context = scope.ServiceProvider.GetRequiredService<TestDbDapperContext>();
+        Assert.NotNull(context);
+
+        using DbConnection connection = context.GetDbConnection();
+        Assert.Equal(FirstConnectionString, connection.ConnectionString);
+    }
+
+    [Fact]
+    public void AddDapperContext_NoConfigure_NullServices_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() =>
+            DapperContextDependencyInjection.AddDapperContext<ITestDbDapperContext, TestDbDapperContext>(null!));
+    }
+
+    [Fact]
+    public void AddDapperContext_SingleGenericNoConfigure_NullServices_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() =>
+            DapperContextDependencyInjection.AddDapperContext<TestDbDapperContext>(null!));
+    }
+
+    [Fact]
+    public void NamedOptions_ManualConfiguration_TakesPrecedenceOverDefaultOptions()
+    {
+        IServiceCollection services = new ServiceCollection();
+        string optionsName = typeof(TestDbDapperContext).FullName
+            ?? typeof(TestDbDapperContext).Name;
+
+        services.Configure<DapperContextOptions>(options =>
+        {
+            options.ConnectionString = "default-connection-string";
+        });
+        services.Configure<DapperContextOptions>(optionsName, options =>
+        {
+            options.ConnectionString = FirstConnectionString;
+        });
+        services.AddDapperContext<ITestDbDapperContext, TestDbDapperContext>();
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+
+        ITestDbDapperContext context = scope.ServiceProvider.GetRequiredService<ITestDbDapperContext>();
+        using DbConnection connection = context.GetDbConnection();
+        Assert.Equal(FirstConnectionString, connection.ConnectionString);
+    }
+
+    [Fact]
+    public void GetDbConnection_ReturnsNewConnectionEachCall()
+    {
+        TestDbDapperContext context = new(new DapperContextOptions(FirstConnectionString));
+
+        using DbConnection first = context.GetDbConnection();
+        using DbConnection second = context.GetDbConnection();
+
+        Assert.NotSame(first, second);
+        Assert.Equal(FirstConnectionString, first.ConnectionString);
+        Assert.Equal(FirstConnectionString, second.ConnectionString);
+    }
+
+    [Fact]
+    public void DapperContext_DefaultConstructor_InitializesDefaultOptions()
+    {
+        TestDbDapperContext context = new();
+
+        using DbConnection connection = context.GetDbConnection();
+
+        Assert.Equal(string.Empty, connection.ConnectionString);
+    }
+
+    [Fact]
+    public void DapperContext_OptionsConstructor_ConfiguresOptions()
+    {
+        TestDbDapperContext context = new(new DapperContextOptions(FirstConnectionString));
+
+        using DbConnection connection = context.GetDbConnection();
+
+        Assert.Equal(FirstConnectionString, connection.ConnectionString);
+    }
 }
