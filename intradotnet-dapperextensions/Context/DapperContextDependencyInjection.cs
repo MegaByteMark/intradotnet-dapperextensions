@@ -25,10 +25,16 @@ namespace IntraDotNet.DapperExtensions.Context
         /// The context is registered as a scoped service. Options are read from named options for
         /// <typeparamref name="TDapperContext"/> when configured; otherwise the default/unnamed
         /// <see cref="DapperContextOptions"/> are used as a fallback.
+        /// <para>
+        /// The context is created through a public constructor accepting <see cref="DapperContextOptions"/>
+        /// (optionally alongside other services resolved from dependency injection) when one exists;
+        /// otherwise a public parameterless constructor is used and options are applied via
+        /// <see cref="DapperContext.Configure"/>.
+        /// </para>
         /// </remarks>
         public static IServiceCollection AddDapperContext<TDapperContext>(
             this IServiceCollection services)
-            where TDapperContext : class, IDapperContext, new()
+            where TDapperContext : class, IDapperContext
         {
             return services.AddDapperContext<TDapperContext, TDapperContext>();
         }
@@ -45,11 +51,17 @@ namespace IntraDotNet.DapperExtensions.Context
         /// <remarks>
         /// The context is registered as a scoped service. The configuration action configures named options
         /// keyed by <typeparamref name="TDapperContext"/>; no fallback to default/unnamed options is performed.
+        /// <para>
+        /// The context is created through a public constructor accepting <see cref="DapperContextOptions"/>
+        /// (optionally alongside other services resolved from dependency injection) when one exists;
+        /// otherwise a public parameterless constructor is used and options are applied via
+        /// <see cref="DapperContext.Configure"/>.
+        /// </para>
         /// </remarks>
         public static IServiceCollection AddDapperContext<TDapperContext>(
             this IServiceCollection services,
             Action<DapperContextOptions> configureOptions)
-            where TDapperContext : class, IDapperContext, new()
+            where TDapperContext : class, IDapperContext
         {
             return services.AddDapperContext<TDapperContext, TDapperContext>(configureOptions);
         }
@@ -68,11 +80,17 @@ namespace IntraDotNet.DapperExtensions.Context
         /// The context is registered as a scoped service under <typeparamref name="TIDapperContext"/>.
         /// The configuration action configures named options keyed by <typeparamref name="TDapperContext"/>;
         /// no fallback to default/unnamed options is performed.
+        /// <para>
+        /// The context is created through a public constructor accepting <see cref="DapperContextOptions"/>
+        /// (optionally alongside other services resolved from dependency injection) when one exists;
+        /// otherwise a public parameterless constructor is used and options are applied via
+        /// <see cref="DapperContext.Configure"/>.
+        /// </para>
         /// </remarks>
         public static IServiceCollection AddDapperContext<TIDapperContext, TDapperContext>(
             this IServiceCollection services,
             Action<DapperContextOptions> configureOptions)
-            where TDapperContext : class, IDapperContext, TIDapperContext, new()
+            where TDapperContext : class, IDapperContext, TIDapperContext
             where TIDapperContext : class, IDapperContext
         {
             if (services == null) throw new ArgumentNullException(nameof(services));
@@ -95,10 +113,16 @@ namespace IntraDotNet.DapperExtensions.Context
         /// The context is registered as a scoped service under <typeparamref name="TIDapperContext"/>.
         /// Options are read from named options for <typeparamref name="TDapperContext"/> when configured;
         /// otherwise the default/unnamed <see cref="DapperContextOptions"/> are used as a fallback.
+        /// <para>
+        /// The context is created through a public constructor accepting <see cref="DapperContextOptions"/>
+        /// (optionally alongside other services resolved from dependency injection) when one exists;
+        /// otherwise a public parameterless constructor is used and options are applied via
+        /// <see cref="DapperContext.Configure"/>.
+        /// </para>
         /// </remarks>
         public static IServiceCollection AddDapperContext<TIDapperContext, TDapperContext>(
             this IServiceCollection services)
-            where TDapperContext : class, IDapperContext, TIDapperContext, new()
+            where TDapperContext : class, IDapperContext, TIDapperContext
             where TIDapperContext : class, IDapperContext
         {
             if (services == null) throw new ArgumentNullException(nameof(services));
@@ -116,7 +140,7 @@ namespace IntraDotNet.DapperExtensions.Context
         private static IServiceCollection AddDapperContextInternal<TIDapperContext, TDapperContext>(
             IServiceCollection services,
             bool allowDefaultFallback = true)
-            where TDapperContext : class, IDapperContext, TIDapperContext, new()
+            where TDapperContext : class, IDapperContext, TIDapperContext
             where TIDapperContext : class, IDapperContext
         {
             services.AddOptions();
@@ -138,8 +162,10 @@ namespace IntraDotNet.DapperExtensions.Context
 
                 ValidateOptions(options);
 
-                TDapperContext context = new TDapperContext();
-                context.Configure(options);
+                // Create the context through the cached activator. Contexts with a constructor
+                // accepting DapperContextOptions receive the options at construction time;
+                // older contexts with only a parameterless constructor are still supported.
+                TDapperContext context = ContextActivator<TDapperContext>.Create(provider, options);
 
                 return context;
             });
@@ -168,7 +194,7 @@ namespace IntraDotNet.DapperExtensions.Context
         /// </summary>
         /// <returns>The registered type name for TDapperContext.</returns>
         private static string GetOptionsKey<TDapperContext>()
-        where TDapperContext : class, IDapperContext, new()
+        where TDapperContext : class, IDapperContext
         {
             return typeof(TDapperContext).FullName ?? typeof(TDapperContext).Name;
         }

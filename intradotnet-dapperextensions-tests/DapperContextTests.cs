@@ -1,6 +1,7 @@
 ﻿using System.Data.Common;
 using IntraDotNet.DapperExtensions.Context;
 using IntraDotNet.DapperExtensions.Tests.Context;
+using IntraDotNet.DapperExtensions.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace IntraDotNet.DapperExtensions.Tests;
@@ -285,5 +286,104 @@ public class DapperContextTests
         using DbConnection connection = context.GetDbConnection();
 
         Assert.Equal(FirstConnectionString, connection.ConnectionString);
+    }
+
+    [Fact]
+    public void ContextWithOptionsConstructor_UsesConstructorInjection()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddDapperContext<ITestDbDapperContext, ConstructorInjectedDapperContext>(options =>
+        {
+            options.ConnectionString = FirstConnectionString;
+        });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+
+        ConstructorInjectedDapperContext context = Assert.IsType<ConstructorInjectedDapperContext>(
+            scope.ServiceProvider.GetRequiredService<ITestDbDapperContext>());
+
+        Assert.True(context.ConstructedWithOptions);
+        Assert.Equal(FirstConnectionString, context.ConnectionStringSeenInConstructor);
+    }
+
+    [Fact]
+    public void ContextWithOptionsConstructor_ResolvesAdditionalDependenciesFromDI()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddSingleton<ITestDependency, TestDependency>();
+        services.AddDapperContext<ISecondTestDbDapperContext, DependencyInjectedDapperContext>(options =>
+        {
+            options.ConnectionString = FirstConnectionString;
+        });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+
+        DependencyInjectedDapperContext context = Assert.IsType<DependencyInjectedDapperContext>(
+            scope.ServiceProvider.GetRequiredService<ISecondTestDbDapperContext>());
+
+        Assert.True(context.ConstructedWithOptions);
+        Assert.IsType<TestDependency>(context.Dependency);
+
+        using DbConnection connection = context.GetDbConnection();
+        Assert.Equal(FirstConnectionString, connection.ConnectionString);
+    }
+
+    [Fact]
+    public void ContextWithParameterlessConstructorOnly_UsesConfigureFallback()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddDapperContext<ISecondTestDbDapperContext, SecondTestDbDapperContext>(options =>
+        {
+            options.ConnectionString = SecondConnectionString;
+        });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+
+        ISecondTestDbDapperContext context =
+            scope.ServiceProvider.GetRequiredService<ISecondTestDbDapperContext>();
+
+        using DbConnection connection = context.GetDbConnection();
+        Assert.Equal(SecondConnectionString, connection.ConnectionString);
+    }
+
+    [Fact]
+    public void ContextWithOnlyOptionsConstructor_IsConstructedViaOptionsConstructor()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddDapperContext<ITestDbDapperContext, OptionsOnlyDapperContext>(options =>
+        {
+            options.ConnectionString = FirstConnectionString;
+        });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+
+        OptionsOnlyDapperContext context = Assert.IsType<OptionsOnlyDapperContext>(
+            scope.ServiceProvider.GetRequiredService<ITestDbDapperContext>());
+
+        using DbConnection connection = context.GetDbConnection();
+        Assert.Equal(FirstConnectionString, connection.ConnectionString);
+    }
+
+    [Fact]
+    public void ContextWithNoUsableConstructor_ThrowsHelpfulInvalidOperationException()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddDapperContext<ISecondTestDbDapperContext, UnconstructableDapperContext>(options =>
+        {
+            options.ConnectionString = FirstConnectionString;
+        });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+            scope.ServiceProvider.GetRequiredService<ISecondTestDbDapperContext>());
+
+        Assert.Contains(nameof(DapperContextOptions), exception.Message);
+        Assert.Contains("parameterless constructor", exception.Message);
     }
 }

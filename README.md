@@ -46,6 +46,8 @@ public class LocalSqlDapperContext : DapperContext, ILocalSqlDapperContext
 }
 ```
 
+When the context is resolved from dependency injection, the library prefers a public constructor that accepts `DapperContextOptions` (optionally alongside other services resolved from dependency injection) and passes the configured options at construction time. Contexts that only have a public parameterless constructor continue to work; the library creates them and applies the options via `Configure`.
+
 ## Registering the Dapper Context in Dependency Injection
 
 You can register your Dapper context in several ways. All registration overloads register the context as a **scoped** service.
