@@ -1,5 +1,6 @@
 using System;
 using System.Data.Common;
+using System.Diagnostics.CodeAnalysis;
 
 namespace IntraDotNet.DapperExtensions.Context
 {
@@ -8,7 +9,7 @@ namespace IntraDotNet.DapperExtensions.Context
     /// It provides a way to configure the context with options and get a database connection.
     /// The class implements the IDapperContext interface.
     /// </summary>
-    public abstract class DapperContext: IDapperContext
+    public abstract class DapperContext : IDapperContext
     {
         /// <summary>
         /// The options used to configure the Dapper context.
@@ -37,16 +38,6 @@ namespace IntraDotNet.DapperExtensions.Context
         /// This constructor is used to create a Dapper context with specific options.
         /// The options include the connection string and other settings.
         /// </remarks>
-        /// <example>
-        /// <code>
-        /// var options = new DapperContextOptions
-        /// {
-        ///     ConnectionString = "your_connection_string"
-        /// };
-        /// var dapperContext = new DapperContext(options);
-        /// </code>
-        /// </example>
-        /// <remarks>
         public DapperContext(DapperContextOptions options)
         {
             Configure(options);
@@ -63,17 +54,7 @@ namespace IntraDotNet.DapperExtensions.Context
         /// This method is used to configure the Dapper context with specific options.
         /// The options include the connection string and other settings.
         /// </remarks>
-        /// <example>
-        /// <code>
-        /// var options = new DapperContextOptions
-        /// {
-        ///     ConnectionString = "your_connection_string"
-        /// };
-        /// var dapperContext = new DapperContext();
-        /// dapperContext.Configure(options);
-        /// </code>
-        /// </example>
-        /// <remarks>
+        [MemberNotNull(nameof(Options))]
         public IDapperContext Configure(DapperContextOptions options)
         {
             Options = options ?? throw new ArgumentNullException(nameof(options));
@@ -91,18 +72,6 @@ namespace IntraDotNet.DapperExtensions.Context
         /// This method is used to get a database connection.
         /// The derived class should provide the specific implementation for getting a database connection.
         /// </remarks>
-        /// <example>
-        /// <code>
-        /// public class MyDapperContext : DapperContext
-        /// {
-        ///     public override DbConnection GetDbConnection()
-        ///     {
-        ///         // Provide the specific implementation for getting a database connection.
-        ///         return new SqlConnection(Options.ConnectionString);
-        ///     }
-        /// }
-        /// </code>
-        /// </example>
         public abstract DbConnection GetDbConnection();
     }
 }

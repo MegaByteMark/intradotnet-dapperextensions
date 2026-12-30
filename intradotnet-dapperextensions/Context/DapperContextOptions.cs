@@ -13,10 +13,21 @@ namespace IntraDotNet.DapperExtensions.Context
         /// </summary>
         public string ConnectionString { get; set; } = string.Empty;
 
+        /// <summary>
+        /// The constructor initializes the Dapper context options with defaults.
+        /// It creates a new instance of DapperContextOptions.
+        /// </summary>
         public DapperContextOptions()
         {
         }
 
+
+        /// <summary>
+        /// The constructor initializes the Dapper context options with the provided connection string.
+        /// It throws an ArgumentNullException if the connection string is null.
+        /// </summary>
+        /// <param name="connectionString">The target connection string.</param>
+        /// <exception cref="ArgumentNullException">Thrown when the connection string is null.</exception>
         public DapperContextOptions(string connectionString)
         {
             ConnectionString = connectionString ?? throw new ArgumentNullException(nameof(connectionString));
