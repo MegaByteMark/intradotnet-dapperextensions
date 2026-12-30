@@ -16,6 +16,24 @@ namespace IntraDotNet.DapperExtensions.Context
     {
         /// <summary>
         /// This method registers a Dapper context with dependency injection.
+        /// </summary>
+        /// <typeparam name="TDapperContext">The type of the Dapper context to register.</typeparam>
+        /// <param name="services">The service collection to register the Dapper context with.</param>
+        /// <returns>The service collection with the Dapper context registered.</returns>
+        /// <exception cref="ArgumentException">Thrown when the connection string is not configured.</exception>
+        /// <remarks>
+        /// This method is used to register a Dapper context with dependency injection.
+        /// It provides a way to configure the Dapper context options and register it with the service collection.
+        /// </remarks>
+        public static IServiceCollection AddDapperContext<TDapperContext>(
+            this IServiceCollection services)
+            where TDapperContext : class, IDapperContext, new()
+        {
+            return services.AddDapperContext<TDapperContext, TDapperContext>();
+        }
+
+        /// <summary>
+        /// This method registers a Dapper context with dependency injection.
         /// It allows you to configure the Dapper context options and register it with the service collection.
         /// </summary>
         /// <typeparam name="TDapperContext">The type of the Dapper context to register.</typeparam>
@@ -28,14 +46,6 @@ namespace IntraDotNet.DapperExtensions.Context
         /// This method is used to register a Dapper context with dependency injection.
         /// It provides a way to configure the Dapper context options and register it with the service collection.
         /// </remarks>
-        /// <example>
-        /// <code>
-        /// services.AddDapperContext<LocalSqlDapperContext>(options =>
-        /// {
-        ///     options.ConnectionString = "your_connection_string";
-        /// });
-        /// </code>
-        /// </example>
         public static IServiceCollection AddDapperContext<TDapperContext>(
             this IServiceCollection services,
             Action<DapperContextOptions> configureOptions)
@@ -59,14 +69,6 @@ namespace IntraDotNet.DapperExtensions.Context
         /// This method is used to register a Dapper context with dependency injection.
         /// It provides a way to configure the Dapper context options and register it with the service collection.
         /// </remarks>
-        /// <example>
-        /// <code>
-        /// services.AddDapperContext<ILocalSqlDapperContext, LocalSqlDapperContext>(options =>
-        /// {
-        ///     options.ConnectionString = "your_connection_string";
-        /// });
-        /// </code>
-        /// </example>
         public static IServiceCollection AddDapperContext<TIDapperContext, TDapperContext>(
             this IServiceCollection services,
             Action<DapperContextOptions> configureOptions)
@@ -76,9 +78,9 @@ namespace IntraDotNet.DapperExtensions.Context
             if (services == null) throw new ArgumentNullException(nameof(services));
             if (configureOptions == null) throw new ArgumentNullException(nameof(configureOptions));
 
-            string optionsName = typeof(TDapperContext).FullName;
+            string optionsName = GetOptionsKey<TDapperContext>();
             services.Configure(optionsName, configureOptions);
-            return AddDapperContextInternal<TIDapperContext, TDapperContext>(services);
+            return AddDapperContextInternal<TIDapperContext, TDapperContext>(services, allowDefaultFallback: false);
         }
 
         /// <summary>
@@ -93,18 +95,6 @@ namespace IntraDotNet.DapperExtensions.Context
         /// This method is used to register a Dapper context with dependency injection using configuration from appsettings.json.
         /// It provides a way to register the Dapper context with the service collection without explicitly configuring options.
         /// </remarks>
-        /// <example>
-        /// <code>
-        /// // In appsettings.json:
-        /// // "DapperContextOptions": {
-        /// //   "ConnectionString": "your_connection_string"
-        /// // }
-        ///
-        /// var services = new ServiceCollection();
-        /// services.Configure<DapperContextOptions>(configuration.GetSection("DapperContextOptions"));
-        /// services.AddDapperContext<ILocalSqlDapperContext, LocalSqlDapperContext>();
-        /// </code>
-        /// </example>
         public static IServiceCollection AddDapperContext<TIDapperContext, TDapperContext>(
             this IServiceCollection services)
             where TDapperContext : class, IDapperContext, TIDapperContext, new()
@@ -121,15 +111,19 @@ namespace IntraDotNet.DapperExtensions.Context
         /// <typeparam name="TIDapperContext">The type of the Dapper context interface to register.</typeparam>
         /// <typeparam name="TDapperContext">The type of the Dapper context to register.</typeparam>
         /// <param name="services">The service collection to register the Dapper context with.</param>
+        /// <param name="allowDefaultFallback">Flag indicating if the context options should fallback to the default if ConnectionString is not supplied. Default: true</param>
         /// <returns>The service collection with the Dapper context registered.</returns>
         /// <remarks>
         /// This method is used to register a Dapper context with dependency injection without any configuration.
         /// It provides a way to register the Dapper context with the service collection without explicitly configuring options.
+        /// </remarks>
         private static IServiceCollection AddDapperContextInternal<TIDapperContext, TDapperContext>(
-            IServiceCollection services)
+            IServiceCollection services,
+            bool allowDefaultFallback = true)
             where TDapperContext : class, IDapperContext, TIDapperContext, new()
             where TIDapperContext : class, IDapperContext
         {
+            services.AddOptions();
             services.AddScoped<TIDapperContext, TDapperContext>(provider =>
             {
                 if (provider == null) throw new ArgumentNullException(nameof(provider));
@@ -137,9 +131,15 @@ namespace IntraDotNet.DapperExtensions.Context
                 // Retrieve the Dapper context options from the service provider.
                 // This assumes that the options have been configured previously.
                 // If the options are not configured, an exception will be thrown.
-                string optionsName = typeof(TDapperContext).FullName;
+                string optionsName = GetOptionsKey<TDapperContext>();
                 var optionsSnapshot = provider.GetRequiredService<IOptionsSnapshot<DapperContextOptions>>();
                 DapperContextOptions options = optionsSnapshot.Get(optionsName);
+
+                if (string.IsNullOrEmpty(options.ConnectionString) && allowDefaultFallback)
+                {
+                    options = optionsSnapshot.Value;
+                }
+
                 ValidateOptions(options);
 
                 TDapperContext context = new TDapperContext();
@@ -165,6 +165,16 @@ namespace IntraDotNet.DapperExtensions.Context
         {
             if (string.IsNullOrEmpty(options.ConnectionString))
                 throw new ArgumentException("Connection string is not configured.");
+        }
+
+        /// <summary>
+        /// This method returns the Dapper context options key name to ensure that the correct DapperContextOptions is extracted from the DI container.
+        /// </summary>
+        /// <returns>The registered type name for TDapperContext.</returns>
+        private static string GetOptionsKey<TDapperContext>()
+        where TDapperContext : class, IDapperContext, new()
+        {
+            return typeof(TDapperContext).FullName ?? typeof(TDapperContext).Name;
         }
     }
 }

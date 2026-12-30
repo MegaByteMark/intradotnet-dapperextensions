@@ -1,0 +1,71 @@
+name: Quality Check
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+    branches:
+      - main
+      - develop
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build & test (${{ matrix.tfm }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    strategy:
+      fail-fast: false
+      matrix:
+        tfm: [net10.0, net11.0]
+
+    steps:
+    - name: 🧑‍💻 Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: 🤖 Setup .NET
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      with:
+        dotnet-version: |
+          10.0.x
+          11.0.x
+
+    - name: 🥇 Restore dependencies
+      run: dotnet restore --locked-mode
+
+    - name: 👷 Build ${{ matrix.tfm }}
+      run: dotnet build --no-restore --framework ${{ matrix.tfm }}
+
+    - name: 🧪 Run tests ${{ matrix.tfm }}
+      run: dotnet test --no-build --framework ${{ matrix.tfm }} --verbosity normal
+
+  pack:
+    name: Pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+    - name: 🧑‍💻 Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: 🤖 Setup .NET
+      uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+      with:
+        dotnet-version: |
+          10.0.x
+          11.0.x
+
+    - name: 🥇 Restore dependencies
+      run: dotnet restore --locked-mode
+
+    - name: 📦 Pack
+      run: dotnet pack intradotnet-dapperextensions/intradotnet-dapperextensions.csproj -c Release --no-restore -o ./artifacts

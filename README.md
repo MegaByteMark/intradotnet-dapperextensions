@@ -1,26 +1,35 @@
 # IntraDotNet.DapperExtensions
 Utility library for Dapper to improve the development experience of common Dapper scenarios.
 
+## Supported Frameworks
+
+Version 2.0.0 targets:
+
+- `net10.0` (.NET 10)
+- `net11.0` (.NET 11)
+
+> **Breaking change in 2.0.0:** `netstandard2.0` support has been removed. Consumers targeting older frameworks should remain on the 1.x release line.
+
 ## Initializing a Dependency Injectable Context Wrapper for Dapper
-First you need to create a context class that inherits from `DapperContext`, then implement the `GetDbConnection` function.
-The following example uses a connection to an Sql Server database which requires installing either `System.Data.SqlClient` or `Microsoft.Data.SqlClient` depending on your target runtime, however you can use any database provider by installing the package relevant for that provider, if the provider implements the .NET Data Provider schema. [.NET Data Providers](https://learn.microsoft.com/en-us/dotnet/framework/data/adonet/data-providers)
+
+First create a context class that inherits from `DapperContext` and implement `GetDbConnection`. The following example uses SQL Server via `Microsoft.Data.SqlClient`, but you can use any database provider that implements the .NET Data Provider schema. See [.NET Data Providers](https://learn.microsoft.com/en-us/dotnet/framework/data/adonet/data-providers).
 
 ```csharp
 using System.Data.Common;
-using System.Data.SqlClient;
-
-//Include the DapperExtensions namespace
 using IntraDotNet.DapperExtensions.Context;
+using Microsoft.Data.SqlClient;
 
 namespace TestApp;
 
+public interface ILocalSqlDapperContext : IDapperContext
+{
+}
+
 /// <summary>
-/// This class is used to create a local SQL Server Dapper context.
-/// It inherits from the DapperContext class and overrides the GetDbConnection method.
-/// The GetDbConnection method creates a new SqlConnection object using the connection string
-/// provided in the DapperContextOptions.
+/// Creates a local SQL Server Dapper context using the connection string
+/// provided in DapperContextOptions.
 /// </summary>
-public class LocalSqlDapperContext : DapperContext
+public class LocalSqlDapperContext : DapperContext, ILocalSqlDapperContext
 {
     public LocalSqlDapperContext() : base()
     {
@@ -32,19 +41,16 @@ public class LocalSqlDapperContext : DapperContext
 
     public override DbConnection GetDbConnection()
     {
-#pragma warning disable CS0618 // Type or member is obsolete
-        SqlConnection connection = new SqlConnection(Options.ConnectionString);
-#pragma warning restore CS0618 // Type or member is obsolete
-
-        return connection;
+        return new SqlConnection(Options.ConnectionString);
     }
 }
 ```
 
 ## Registering the Dapper Context in Dependency Injection
 
-You can register your Dapper context in two ways:  
-**1. Using a configuration action (like EF Core):**
+You can register your Dapper context in two ways.
+
+### 1. Using a configuration action (like EF Core)
 
 ```csharp
 internal class Program
@@ -54,7 +60,7 @@ internal class Program
         HostApplicationBuilder builder = Host.CreateApplicationBuilder(args);
         builder.Configuration.AddJsonFile("appsettings.json", optional: false, reloadOnChange: true);
 
-        builder.Services.AddDapperContext<LocalSqlDapperContext>(options =>
+        builder.Services.AddDapperContext<ILocalSqlDapperContext, LocalSqlDapperContext>(options =>
         {
             options.ConnectionString = builder.Configuration.GetConnectionString("LocalSql");
         });
@@ -67,7 +73,30 @@ internal class Program
 }
 ```
 
-**2. Using appsettings.json and IOptions pattern:**
+If you do not need an interface, you can register the concrete type directly:
+
+```csharp
+builder.Services.AddDapperContext<LocalSqlDapperContext>(options =>
+{
+    options.ConnectionString = builder.Configuration.GetConnectionString("LocalSql");
+});
+```
+
+The configure-action overload registers named options keyed by the implementation type. This allows multiple contexts to have different connection strings:
+
+```csharp
+builder.Services.AddDapperContext<IFirstDbDapperContext, FirstDbDapperContext>(options =>
+{
+    options.ConnectionString = builder.Configuration.GetConnectionString("FirstDb");
+});
+
+builder.Services.AddDapperContext<ISecondDbDapperContext, SecondDbDapperContext>(options =>
+{
+    options.ConnectionString = builder.Configuration.GetConnectionString("SecondDb");
+});
+```
+
+### 2. Using appsettings.json and the IOptions pattern
 
 Add your connection string to `appsettings.json`:
 
@@ -82,7 +111,7 @@ Add your connection string to `appsettings.json`:
 }
 ```
 
-Then register the context using the IOptions pattern:
+Then bind `DapperContextOptions` and register the context without a configure action:
 
 ```csharp
 internal class Program
@@ -92,8 +121,9 @@ internal class Program
         HostApplicationBuilder builder = Host.CreateApplicationBuilder(args);
         builder.Configuration.AddJsonFile("appsettings.json", optional: false, reloadOnChange: true);
 
-        // Bind DapperContextOptions from configuration
-        builder.Services.Configure<DapperContextOptions>(builder.Configuration.GetSection("DapperContextOptions"));
+        // Bind the default/unnamed DapperContextOptions from configuration
+        builder.Services.Configure<DapperContextOptions>(
+            builder.Configuration.GetSection("DapperContextOptions"));
 
         // Register context using IOptions
         builder.Services.AddDapperContext<ILocalSqlDapperContext, LocalSqlDapperContext>();
@@ -106,85 +136,47 @@ internal class Program
 }
 ```
 
+When no named options are configured for a context, the library falls back to the default/unnamed `DapperContextOptions`. Named options configured through the configure-action overload take precedence.
+
 ## Injecting and Using the Dapper Context
 
-Then dependency inject the DapperContext at the point it is required in your code:
+Contexts are registered as **scoped** services. Do not inject a scoped context directly into a singleton hosted service; instead, create a scope from `IServiceScopeFactory` when you need the context:
 
 ```csharp
 using System.Data.Common;
-using Microsoft.Extensions.Hosting;
 using Dapper;
+using IntraDotNet.DapperExtensions.Context;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
 namespace TestApp;
 
-public sealed class Worker : IHostedService, IHostedLifecycleService
+public sealed class Worker : BackgroundService
 {
-    private readonly LocalSqlDapperContext _context;
+    private readonly IServiceScopeFactory _scopeFactory;
 
-    public Worker(LocalSqlDapperContext context)
+    public Worker(IServiceScopeFactory scopeFactory)
     {
-        //Dependency injected here
-        _context = context;
+        _scopeFactory = scopeFactory;
     }
 
-    public Task StartAsync(CancellationToken cancellationToken)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        Console.WriteLine("Worker started.");
-        return Task.CompletedTask;
-    }
+        using IServiceScope scope = _scopeFactory.CreateScope();
+        ILocalSqlDapperContext context =
+            scope.ServiceProvider.GetRequiredService<ILocalSqlDapperContext>();
 
-    public Task StopAsync(CancellationToken cancellationToken)
-    {
-        Console.WriteLine("Worker stopped.");
-        return Task.CompletedTask;
-    }
-
-    public void OnStarting()
-    {
-        Console.WriteLine("OnStarting called.");
-    }
-
-    public void OnStopping()
-    {
-        Console.WriteLine("OnStopping called.");
-    }
-
-    public Task StartingAsync(CancellationToken cancellationToken)
-    {
-        Console.WriteLine("Worker starting.");
-        return Task.CompletedTask;
-    }
-
-    public Task StartedAsync(CancellationToken cancellationToken)
-    {
-        Console.WriteLine("Worker started.");
-
-        // Query executed here
-        using DbConnection connection = _context.GetDbConnection();
-        var id = connection.Query("SELECT 1 AS Id").FirstOrDefault();
-
-        return Task.CompletedTask;
-    }
-
-    public Task StoppingAsync(CancellationToken cancellationToken)
-    {
-        Console.WriteLine("Worker stopping.");
-        return Task.CompletedTask;
-    }
-
-    public Task StoppedAsync(CancellationToken cancellationToken)
-    {
-        Console.WriteLine("Worker stopped.");
-        return Task.CompletedTask;
+        using DbConnection connection = context.GetDbConnection();
+        var id = await connection.QuerySingleAsync<int>("SELECT 1 AS Id");
     }
 }
 ```
 
-**IMPORTANT**: Remember the `DbConnection` is an unmanaged resource and must be wrapped in a `using` to prevent memory leakage.
+**IMPORTANT**: `DbConnection` implements `IDisposable` and `IAsyncDisposable`. Always dispose connections with `using` or `await using` so the underlying connection resources are released promptly. Dapper opens a closed connection automatically when executing a query.
 
 ## Contributing
 
-Contributions are welcome! Please open an issue or submit a pull request.
+Contributions are welcome! Please see [CONTRIBUTING.md](CONTRIBUTING.md) for build, test, and release instructions.
 
 ## License
 
