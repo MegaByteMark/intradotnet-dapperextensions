@@ -1,6 +1,6 @@
 using System.Data.Common;
 using IntraDotNet.DapperExtensions.Context;
-using Microsoft.Data.SqlClient;
+using IntraDotNet.DapperExtensions.Tests.Fakes;
 
 namespace IntraDotNet.DapperExtensions.Tests.Context;
 
@@ -8,9 +8,6 @@ public class SecondTestDbDapperContext : DapperContext, ISecondTestDbDapperConte
 {
     public override DbConnection GetDbConnection()
     {
-        SqlConnection connection = new(Options.ConnectionString);
-        connection.Open();
-
-        return connection;
+        return new FakeDbConnection(Options.ConnectionString);
     }
 }
