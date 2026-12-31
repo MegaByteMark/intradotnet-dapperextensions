@@ -61,6 +61,10 @@ You can register your Dapper context in several ways. All registration overloads
 | `AddDapperContext<TIDapperContext, TDapperContext>(string optionsName, Action<DapperContextOptions>)` | Registers under the interface and configures named options under the explicit name; no fallback to default options. |
 | `AddDapperContext<TIDapperContext, TDapperContext>(string optionsName)` | Registers under the interface and reads named options under the explicit name, falling back to default/unnamed options. |
 
+### Startup validation
+
+When the application uses a host (for example `WebApplication` or the Generic Host), registered contexts are validated at host startup via `ValidateOnStart`. Each registration's effective options are checked (named options first, falling back to default/unnamed options for the no-configure overloads), so a missing connection string fails at startup instead of on the first request. Non-host scenarios (for example a plain `ServiceCollection` in tests) still validate when the context is resolved.
+
 ### 1. Using a configuration action (like EF Core)
 
 ```csharp

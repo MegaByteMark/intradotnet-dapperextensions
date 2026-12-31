@@ -3,6 +3,7 @@ using IntraDotNet.DapperExtensions.Context;
 using IntraDotNet.DapperExtensions.Tests.Context;
 using IntraDotNet.DapperExtensions.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace IntraDotNet.DapperExtensions.Tests;
 
@@ -525,5 +526,149 @@ public class DapperContextTests
             services.AddDapperContext<ITestDbDapperContext, SharedImplementationDapperContext>(
                 "ReadDb",
                 null!));
+    }
+
+    [Fact]
+    public async Task StartupValidation_ConfigureActionWithMissingConnectionString_ThrowsOptionsValidationException()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddDapperContext<ITestDbDapperContext, TestDbDapperContext>(_ => { });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        OptionsValidationException exception = await Assert.ThrowsAsync<OptionsValidationException>(
+            () => ValidateStartupAsync(provider));
+
+        Assert.Contains(
+            exception.Failures,
+            failure => failure.Contains(typeof(TestDbDapperContext).FullName!));
+    }
+
+    [Fact]
+    public async Task StartupValidation_NoConfiguration_ThrowsOptionsValidationException()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddDapperContext<ITestDbDapperContext, TestDbDapperContext>();
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        OptionsValidationException exception = await Assert.ThrowsAsync<OptionsValidationException>(
+            () => ValidateStartupAsync(provider));
+
+        Assert.Contains(
+            exception.Failures,
+            failure => failure.Contains(typeof(TestDbDapperContext).FullName!));
+    }
+
+    [Fact]
+    public async Task StartupValidation_NoConfigureWithDefaultOptions_Succeeds()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.Configure<DapperContextOptions>(options =>
+        {
+            options.ConnectionString = FirstConnectionString;
+        });
+        services.AddDapperContext<ITestDbDapperContext, TestDbDapperContext>();
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        await ValidateStartupAsync(provider);
+    }
+
+    [Fact]
+    public async Task StartupValidation_NoConfigureWithNamedOptions_Succeeds()
+    {
+        IServiceCollection services = new ServiceCollection();
+        string optionsName = typeof(TestDbDapperContext).FullName
+            ?? typeof(TestDbDapperContext).Name;
+        services.Configure<DapperContextOptions>(optionsName, options =>
+        {
+            options.ConnectionString = FirstConnectionString;
+        });
+        services.AddDapperContext<ITestDbDapperContext, TestDbDapperContext>();
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        await ValidateStartupAsync(provider);
+    }
+
+    [Fact]
+    public async Task StartupValidation_ConfigureActionWithConnectionString_Succeeds()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddDapperContext<ITestDbDapperContext, TestDbDapperContext>(options =>
+        {
+            options.ConnectionString = FirstConnectionString;
+        });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        await ValidateStartupAsync(provider);
+    }
+
+    [Fact]
+    public async Task StartupValidation_StrictConfigureAction_DoesNotFallBackToDefault()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.Configure<DapperContextOptions>(options =>
+        {
+            options.ConnectionString = FirstConnectionString;
+        });
+        services.AddDapperContext<ITestDbDapperContext, TestDbDapperContext>(_ => { });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        await Assert.ThrowsAsync<OptionsValidationException>(() => ValidateStartupAsync(provider));
+    }
+
+    [Fact]
+    public async Task StartupValidation_ExplicitOptionsName_ValidatesEachRegistration()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddDapperContext<ITestDbDapperContext, SharedImplementationDapperContext>(
+            "ReadDb",
+            options => options.ConnectionString = FirstConnectionString);
+        services.AddDapperContext<ISecondTestDbDapperContext, SharedImplementationDapperContext>(
+            "WriteDb",
+            _ => { });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        OptionsValidationException exception = await Assert.ThrowsAsync<OptionsValidationException>(
+            () => ValidateStartupAsync(provider));
+
+        Assert.Contains(exception.Failures, failure => failure.Contains("WriteDb"));
+        Assert.DoesNotContain(exception.Failures, failure => failure.Contains("ReadDb"));
+    }
+
+    [Fact]
+    public async Task StartupValidation_MultipleMissingContexts_ReportsAllFailures()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddDapperContext<ITestDbDapperContext, TestDbDapperContext>(_ => { });
+        services.AddDapperContext<ISecondTestDbDapperContext, SecondTestDbDapperContext>(_ => { });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        OptionsValidationException exception = await Assert.ThrowsAsync<OptionsValidationException>(
+            () => ValidateStartupAsync(provider));
+
+        Assert.Equal(2, exception.Failures.Count());
+        Assert.Contains(
+            exception.Failures,
+            failure => failure.Contains(typeof(TestDbDapperContext).FullName!));
+        Assert.Contains(
+            exception.Failures,
+            failure => failure.Contains(typeof(SecondTestDbDapperContext).FullName!));
+    }
+
+    private static async Task ValidateStartupAsync(IServiceProvider provider)
+    {
+        // Simulate host startup validation without taking a dependency on
+        // Microsoft.Extensions.Hosting: the host runs every IAsyncStartupValidator.
+        foreach (IAsyncStartupValidator validator in provider.GetServices<IAsyncStartupValidator>())
+        {
+            await validator.ValidateAsync(CancellationToken.None);
+        }
     }
 }

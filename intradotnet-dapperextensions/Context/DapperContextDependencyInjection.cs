@@ -1,5 +1,6 @@
 using System;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 
 namespace IntraDotNet.DapperExtensions.Context
@@ -11,6 +12,11 @@ namespace IntraDotNet.DapperExtensions.Context
     /// <remarks>
     /// This class is used to register a Dapper context with dependency injection.
     /// It provides a method to configure the Dapper context options and register it with the service collection.
+    /// <para>
+    /// When the application uses a host (for example WebApplication or Generic Host), registered contexts are
+    /// validated at host startup via <c>ValidateOnStart</c> so missing connection strings fail fast. Resolution-time
+    /// validation remains in place for non-host scenarios.
+    /// </para>
     /// </remarks>
     public static class DapperContextDependencyInjection
     {
@@ -221,7 +227,23 @@ namespace IntraDotNet.DapperExtensions.Context
             where TDapperContext : class, IDapperContext, TIDapperContext
             where TIDapperContext : class, IDapperContext
         {
+            // Resolve the options name once at registration time: an explicit name takes
+            // precedence over the implementation type key.
+            string resolvedOptionsName = optionsName ?? GetOptionsKey<TDapperContext>();
+
             services.AddOptions();
+
+            // Record this registration for startup validation. The validator checks the effective
+            // options (named options, falling back to default options when allowed) when the host
+            // starts, so misconfiguration fails fast instead of on first resolution. Resolution-time
+            // validation below remains as a backstop for non-host scenarios.
+            services.TryAddEnumerable(
+                ServiceDescriptor.Singleton<IValidateOptions<DapperContextStartupValidationOptions>, DapperContextStartupValidator>());
+            services.AddOptions<DapperContextStartupValidationOptions>()
+                .Configure(options => options.Registrations.Add(
+                    new DapperContextRegistration(resolvedOptionsName, typeof(TDapperContext), allowDefaultFallback)))
+                .ValidateOnStart();
+
             services.AddScoped<TIDapperContext, TDapperContext>(provider =>
             {
                 if (provider == null) throw new ArgumentNullException(nameof(provider));
@@ -229,9 +251,6 @@ namespace IntraDotNet.DapperExtensions.Context
                 // Retrieve the Dapper context options from the service provider.
                 // This assumes that the options have been configured previously.
                 // If the options are not configured, an exception will be thrown.
-                // An explicit options name (for the same implementation registered under
-                // multiple interfaces) takes precedence over the implementation type key.
-                string resolvedOptionsName = optionsName ?? GetOptionsKey<TDapperContext>();
                 var optionsSnapshot = provider.GetRequiredService<IOptionsSnapshot<DapperContextOptions>>();
                 DapperContextOptions options = optionsSnapshot.Get(resolvedOptionsName);
 
