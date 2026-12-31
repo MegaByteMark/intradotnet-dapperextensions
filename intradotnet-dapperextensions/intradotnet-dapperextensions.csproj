@@ -10,7 +10,7 @@
 
   <PropertyGroup>
     <PackageId>IntraDotNet.DapperExtensions</PackageId>
-    <Version>2.0.0</Version>
+    <Version>3.0.0</Version>
     <Authors>MegaByteMark</Authors>
     <Description>Utility library for Dapper Extensions to improve the development experience of common Dapper scenarios.</Description>
     <PackageTags>dotnet;net10.0;net11.0;dapper;orm;database;data-access;extensions;utility;sql;intradotnet</PackageTags>

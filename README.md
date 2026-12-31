@@ -3,12 +3,14 @@ Utility library for Dapper to improve the development experience of common Dappe
 
 ## Supported Frameworks
 
-Version 2.0.0 targets:
+Version 3.0.0 targets:
 
 - `net10.0` (.NET 10)
 - `net11.0` (.NET 11)
 
 > **Breaking change in 2.0.0:** `netstandard2.0` support has been removed. Consumers targeting older frameworks should remain on the 1.x release line.
+
+> **Breaking change in 3.0.0:** Options validation now throws `OptionsValidationException` instead of `ArgumentException` when a connection string is not configured. Validation also runs at host startup via `ValidateOnStart`.
 
 ## Initializing a Dependency Injectable Context Wrapper for Dapper
 
@@ -95,6 +97,18 @@ builder.Services.AddDapperContext<LocalSqlDapperContext>(options =>
 {
     options.ConnectionString = builder.Configuration.GetConnectionString("LocalSql");
 });
+```
+
+When you register through an interface, only the interface is registered (matching standard Microsoft DI behaviour). If you also need to resolve the concrete type, add a forwarding registration:
+
+```csharp
+builder.Services.AddDapperContext<ILocalSqlDapperContext, LocalSqlDapperContext>(options =>
+{
+    options.ConnectionString = builder.Configuration.GetConnectionString("LocalSql");
+});
+
+builder.Services.AddScoped<LocalSqlDapperContext>(sp =>
+    (LocalSqlDapperContext)sp.GetRequiredService<ILocalSqlDapperContext>());
 ```
 
 The configure-action overload registers named options keyed by the implementation type. This allows multiple contexts to have different connection strings:
