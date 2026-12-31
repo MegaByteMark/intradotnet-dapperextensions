@@ -141,7 +141,8 @@ public class DapperContextTests
         IServiceCollection services = new ServiceCollection();
 
         Assert.Throws<ArgumentNullException>(() =>
-            services.AddDapperContext<ITestDbDapperContext, TestDbDapperContext>(null!));
+            services.AddDapperContext<ITestDbDapperContext, TestDbDapperContext>(
+                (Action<DapperContextOptions>)null!));
     }
 
     [Fact]
@@ -385,5 +386,144 @@ public class DapperContextTests
 
         Assert.Contains(nameof(DapperContextOptions), exception.Message);
         Assert.Contains("parameterless constructor", exception.Message);
+    }
+
+    [Fact]
+    public void SameImplementationUnderTwoInterfaces_ExplicitOptionsNames_UseSeparateConnectionStrings()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddDapperContext<ITestDbDapperContext, SharedImplementationDapperContext>(
+            "ReadDb",
+            options => options.ConnectionString = FirstConnectionString);
+        services.AddDapperContext<ISecondTestDbDapperContext, SharedImplementationDapperContext>(
+            "WriteDb",
+            options => options.ConnectionString = SecondConnectionString);
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+
+        ITestDbDapperContext readContext =
+            scope.ServiceProvider.GetRequiredService<ITestDbDapperContext>();
+        ISecondTestDbDapperContext writeContext =
+            scope.ServiceProvider.GetRequiredService<ISecondTestDbDapperContext>();
+
+        using DbConnection readConnection = readContext.GetDbConnection();
+        using DbConnection writeConnection = writeContext.GetDbConnection();
+
+        Assert.Equal(FirstConnectionString, readConnection.ConnectionString);
+        Assert.Equal(SecondConnectionString, writeConnection.ConnectionString);
+    }
+
+    [Fact]
+    public void ExplicitOptionsName_NoConfigure_ReadsNamedOptions()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.Configure<DapperContextOptions>("ReadDb", options =>
+        {
+            options.ConnectionString = FirstConnectionString;
+        });
+        services.AddDapperContext<ITestDbDapperContext, SharedImplementationDapperContext>("ReadDb");
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+
+        ITestDbDapperContext context =
+            scope.ServiceProvider.GetRequiredService<ITestDbDapperContext>();
+
+        using DbConnection connection = context.GetDbConnection();
+        Assert.Equal(FirstConnectionString, connection.ConnectionString);
+    }
+
+    [Fact]
+    public void ExplicitOptionsName_NoConfigure_FallsBackToDefaultOptions()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.Configure<DapperContextOptions>(options =>
+        {
+            options.ConnectionString = FirstConnectionString;
+        });
+        services.AddDapperContext<ITestDbDapperContext, SharedImplementationDapperContext>("ReadDb");
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+
+        ITestDbDapperContext context =
+            scope.ServiceProvider.GetRequiredService<ITestDbDapperContext>();
+
+        using DbConnection connection = context.GetDbConnection();
+        Assert.Equal(FirstConnectionString, connection.ConnectionString);
+    }
+
+    [Fact]
+    public void ExplicitOptionsName_ConfigureAction_EmptyConnectionString_DoesNotFallBackToDefault()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.Configure<DapperContextOptions>(options =>
+        {
+            options.ConnectionString = FirstConnectionString;
+        });
+        services.AddDapperContext<ITestDbDapperContext, SharedImplementationDapperContext>(
+            "ReadDb",
+            _ => { });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+
+        Assert.Throws<ArgumentException>(() =>
+            scope.ServiceProvider.GetRequiredService<ITestDbDapperContext>());
+    }
+
+    [Fact]
+    public void AddDapperContext_ExplicitOptionsName_NullServices_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() =>
+            DapperContextDependencyInjection.AddDapperContext<ITestDbDapperContext, SharedImplementationDapperContext>(
+                null!,
+                "ReadDb",
+                _ => { }));
+
+        Assert.Throws<ArgumentNullException>(() =>
+            DapperContextDependencyInjection.AddDapperContext<ITestDbDapperContext, SharedImplementationDapperContext>(
+                null!,
+                "ReadDb"));
+    }
+
+    [Fact]
+    public void AddDapperContext_ExplicitOptionsName_NullOptionsName_ThrowsArgumentNullException()
+    {
+        IServiceCollection services = new ServiceCollection();
+
+        Assert.Throws<ArgumentNullException>(() =>
+            services.AddDapperContext<ITestDbDapperContext, SharedImplementationDapperContext>(
+                (string)null!,
+                _ => { }));
+
+        Assert.Throws<ArgumentNullException>(() =>
+            services.AddDapperContext<ITestDbDapperContext, SharedImplementationDapperContext>((string)null!));
+    }
+
+    [Fact]
+    public void AddDapperContext_ExplicitOptionsName_WhitespaceOptionsName_ThrowsArgumentException()
+    {
+        IServiceCollection services = new ServiceCollection();
+
+        Assert.Throws<ArgumentException>(() =>
+            services.AddDapperContext<ITestDbDapperContext, SharedImplementationDapperContext>(
+                "   ",
+                _ => { }));
+
+        Assert.Throws<ArgumentException>(() =>
+            services.AddDapperContext<ITestDbDapperContext, SharedImplementationDapperContext>("   "));
+    }
+
+    [Fact]
+    public void AddDapperContext_ExplicitOptionsName_NullConfigureOptions_ThrowsArgumentNullException()
+    {
+        IServiceCollection services = new ServiceCollection();
+
+        Assert.Throws<ArgumentNullException>(() =>
+            services.AddDapperContext<ITestDbDapperContext, SharedImplementationDapperContext>(
+                "ReadDb",
+                null!));
     }
 }

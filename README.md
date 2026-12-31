@@ -58,6 +58,8 @@ You can register your Dapper context in several ways. All registration overloads
 | `AddDapperContext<TDapperContext>()` | Reads named options for the implementation type, falling back to default/unnamed options when no connection string is configured. |
 | `AddDapperContext<TIDapperContext, TDapperContext>(Action<DapperContextOptions>)` | Registers under the interface and configures named options for the implementation type; no fallback to default options. |
 | `AddDapperContext<TIDapperContext, TDapperContext>()` | Registers under the interface and reads named options for the implementation type, falling back to default/unnamed options. |
+| `AddDapperContext<TIDapperContext, TDapperContext>(string optionsName, Action<DapperContextOptions>)` | Registers under the interface and configures named options under the explicit name; no fallback to default options. |
+| `AddDapperContext<TIDapperContext, TDapperContext>(string optionsName)` | Registers under the interface and reads named options under the explicit name, falling back to default/unnamed options. |
 
 ### 1. Using a configuration action (like EF Core)
 
@@ -173,6 +175,33 @@ builder.Services.AddDapperContext<ILocalSqlDapperContext, LocalSqlDapperContext>
 ```
 
 The configure-action overloads are simpler for most cases; manual named options are mainly useful for advanced configuration scenarios.
+
+### 4. Registering the same implementation under multiple interfaces
+
+If the same context implementation is registered under more than one interface, pass an explicit options name to each registration so each interface resolves its own options:
+
+```csharp
+builder.Services.AddDapperContext<IReadDbDapperContext, SqlDapperContext>(
+    "ReadDb",
+    options => options.ConnectionString = builder.Configuration.GetConnectionString("ReadDb"));
+
+builder.Services.AddDapperContext<IWriteDbDapperContext, SqlDapperContext>(
+    "WriteDb",
+    options => options.ConnectionString = builder.Configuration.GetConnectionString("WriteDb"));
+```
+
+Without an explicit options name, options are keyed by the implementation type, so both registrations would share (and overwrite) the same options.
+
+You can also configure the named options manually and register the context without a configure action:
+
+```csharp
+builder.Services.Configure<DapperContextOptions>("ReadDb", options =>
+{
+    options.ConnectionString = builder.Configuration.GetConnectionString("ReadDb");
+});
+
+builder.Services.AddDapperContext<IReadDbDapperContext, SqlDapperContext>("ReadDb");
+```
 
 ## Injecting and Using the Dapper Context
 

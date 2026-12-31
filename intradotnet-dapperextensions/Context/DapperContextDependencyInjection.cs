@@ -102,6 +102,48 @@ namespace IntraDotNet.DapperExtensions.Context
         }
 
         /// <summary>
+        /// Registers an interface-backed Dapper context with dependency injection using an explicit options name
+        /// and the supplied configuration action.
+        /// </summary>
+        /// <typeparam name="TIDapperContext">The type of the Dapper context interface to register.</typeparam>
+        /// <typeparam name="TDapperContext">The type of the Dapper context to register.</typeparam>
+        /// <param name="services">The service collection to register the Dapper context with.</param>
+        /// <param name="optionsName">The name of the <see cref="DapperContextOptions"/> instance to configure and resolve.</param>
+        /// <param name="configureOptions">The action to configure the Dapper context options.</param>
+        /// <returns>The service collection with the Dapper context registered.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/>, <paramref name="optionsName"/>, or <paramref name="configureOptions"/> is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when <paramref name="optionsName"/> is empty or whitespace, or when the connection string is not configured when the context is resolved.</exception>
+        /// <remarks>
+        /// The context is registered as a scoped service under <typeparamref name="TIDapperContext"/>.
+        /// The configuration action configures named options under <paramref name="optionsName"/>; no fallback to
+        /// default/unnamed options is performed. Use this overload when the same implementation type is registered
+        /// under multiple interfaces and each registration needs its own options.
+        /// <para>
+        /// The context is created through a public constructor accepting <see cref="DapperContextOptions"/>
+        /// (optionally alongside other services resolved from dependency injection) when one exists;
+        /// otherwise a public parameterless constructor is used and options are applied via
+        /// <see cref="DapperContext.Configure"/>.
+        /// </para>
+        /// </remarks>
+        public static IServiceCollection AddDapperContext<TIDapperContext, TDapperContext>(
+            this IServiceCollection services,
+            string optionsName,
+            Action<DapperContextOptions> configureOptions)
+            where TDapperContext : class, IDapperContext, TIDapperContext
+            where TIDapperContext : class, IDapperContext
+        {
+            if (services == null) throw new ArgumentNullException(nameof(services));
+            ValidateOptionsName(optionsName);
+            if (configureOptions == null) throw new ArgumentNullException(nameof(configureOptions));
+
+            services.Configure(optionsName, configureOptions);
+            return AddDapperContextInternal<TIDapperContext, TDapperContext>(
+                services,
+                allowDefaultFallback: false,
+                optionsName: optionsName);
+        }
+
+        /// <summary>
         /// Registers an interface-backed Dapper context with dependency injection without an explicit configuration action.
         /// </summary>
         /// <typeparam name="TIDapperContext">The type of the Dapper context interface to register.</typeparam>
@@ -130,16 +172,52 @@ namespace IntraDotNet.DapperExtensions.Context
         }
 
         /// <summary>
+        /// Registers an interface-backed Dapper context with dependency injection using an explicit options name.
+        /// </summary>
+        /// <typeparam name="TIDapperContext">The type of the Dapper context interface to register.</typeparam>
+        /// <typeparam name="TDapperContext">The type of the Dapper context to register.</typeparam>
+        /// <param name="services">The service collection to register the Dapper context with.</param>
+        /// <param name="optionsName">The name of the <see cref="DapperContextOptions"/> instance to resolve.</param>
+        /// <returns>The service collection with the Dapper context registered.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> or <paramref name="optionsName"/> is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when <paramref name="optionsName"/> is empty or whitespace, or when the connection string is not configured when the context is resolved.</exception>
+        /// <remarks>
+        /// The context is registered as a scoped service under <typeparamref name="TIDapperContext"/>.
+        /// Options are read from named options under <paramref name="optionsName"/> when configured; otherwise the
+        /// default/unnamed <see cref="DapperContextOptions"/> are used as a fallback. Use this overload when the same
+        /// implementation type is registered under multiple interfaces and each registration needs its own options.
+        /// <para>
+        /// The context is created through a public constructor accepting <see cref="DapperContextOptions"/>
+        /// (optionally alongside other services resolved from dependency injection) when one exists;
+        /// otherwise a public parameterless constructor is used and options are applied via
+        /// <see cref="DapperContext.Configure"/>.
+        /// </para>
+        /// </remarks>
+        public static IServiceCollection AddDapperContext<TIDapperContext, TDapperContext>(
+            this IServiceCollection services,
+            string optionsName)
+            where TDapperContext : class, IDapperContext, TIDapperContext
+            where TIDapperContext : class, IDapperContext
+        {
+            if (services == null) throw new ArgumentNullException(nameof(services));
+            ValidateOptionsName(optionsName);
+
+            return AddDapperContextInternal<TIDapperContext, TDapperContext>(services, optionsName: optionsName);
+        }
+
+        /// <summary>
         /// Registers the context implementation and resolves its options when the context is created.
         /// </summary>
         /// <typeparam name="TIDapperContext">The type of the Dapper context interface to register.</typeparam>
         /// <typeparam name="TDapperContext">The type of the Dapper context to register.</typeparam>
         /// <param name="services">The service collection to register the Dapper context with.</param>
         /// <param name="allowDefaultFallback">Whether to fall back to default/unnamed options when named options have no connection string.</param>
+        /// <param name="optionsName">An explicit options name to resolve; when null, options are keyed by <typeparamref name="TDapperContext"/>.</param>
         /// <returns>The service collection with the Dapper context registered.</returns>
         private static IServiceCollection AddDapperContextInternal<TIDapperContext, TDapperContext>(
             IServiceCollection services,
-            bool allowDefaultFallback = true)
+            bool allowDefaultFallback = true,
+            string? optionsName = null)
             where TDapperContext : class, IDapperContext, TIDapperContext
             where TIDapperContext : class, IDapperContext
         {
@@ -151,9 +229,11 @@ namespace IntraDotNet.DapperExtensions.Context
                 // Retrieve the Dapper context options from the service provider.
                 // This assumes that the options have been configured previously.
                 // If the options are not configured, an exception will be thrown.
-                string optionsName = GetOptionsKey<TDapperContext>();
+                // An explicit options name (for the same implementation registered under
+                // multiple interfaces) takes precedence over the implementation type key.
+                string resolvedOptionsName = optionsName ?? GetOptionsKey<TDapperContext>();
                 var optionsSnapshot = provider.GetRequiredService<IOptionsSnapshot<DapperContextOptions>>();
-                DapperContextOptions options = optionsSnapshot.Get(optionsName);
+                DapperContextOptions options = optionsSnapshot.Get(resolvedOptionsName);
 
                 if (string.IsNullOrEmpty(options.ConnectionString) && allowDefaultFallback)
                 {
@@ -187,6 +267,19 @@ namespace IntraDotNet.DapperExtensions.Context
         {
             if (string.IsNullOrEmpty(options.ConnectionString))
                 throw new ArgumentException("Connection string is not configured.");
+        }
+
+        /// <summary>
+        /// Validates an explicitly supplied options name.
+        /// </summary>
+        /// <param name="optionsName">The options name to validate.</param>
+        /// <exception cref="ArgumentNullException">Thrown when <paramref name="optionsName"/> is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when <paramref name="optionsName"/> is empty or whitespace.</exception>
+        private static void ValidateOptionsName(string optionsName)
+        {
+            if (optionsName == null) throw new ArgumentNullException(nameof(optionsName));
+            if (string.IsNullOrWhiteSpace(optionsName))
+                throw new ArgumentException("Options name cannot be empty or whitespace.", nameof(optionsName));
         }
 
         /// <summary>
