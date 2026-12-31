@@ -44,9 +44,9 @@ namespace IntraDotNet.DapperExtensions.Context
                 if (string.IsNullOrEmpty(effectiveOptions.ConnectionString))
                 {
                     failures ??= new List<string>();
-                    failures.Add(
-                        $"Connection string is not configured for Dapper context '{registration.ContextType.FullName}' " +
-                        $"(options name '{registration.OptionsName}').");
+                    failures.Add(DapperContextValidation.GetMissingConnectionStringMessage(
+                        registration.OptionsName,
+                        registration.ContextType));
                 }
             }
 

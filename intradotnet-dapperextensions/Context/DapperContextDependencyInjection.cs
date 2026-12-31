@@ -15,7 +15,8 @@ namespace IntraDotNet.DapperExtensions.Context
     /// <para>
     /// When the application uses a host (for example WebApplication or Generic Host), registered contexts are
     /// validated at host startup via <c>ValidateOnStart</c> so missing connection strings fail fast. Resolution-time
-    /// validation remains in place for non-host scenarios.
+    /// validation remains in place for non-host scenarios. Both paths throw <see cref="OptionsValidationException"/>
+    /// when a connection string is not configured.
     /// </para>
     /// </remarks>
     public static class DapperContextDependencyInjection
@@ -26,7 +27,7 @@ namespace IntraDotNet.DapperExtensions.Context
         /// <typeparam name="TDapperContext">The type of the Dapper context to register.</typeparam>
         /// <param name="services">The service collection to register the Dapper context with.</param>
         /// <returns>The service collection with the Dapper context registered.</returns>
-        /// <exception cref="ArgumentException">Thrown when the connection string is not configured when the context is resolved.</exception>
+        /// <exception cref="OptionsValidationException">Thrown when the connection string is not configured when the context is resolved.</exception>
         /// <remarks>
         /// The context is registered as a scoped service. Options are read from named options for
         /// <typeparamref name="TDapperContext"/> when configured; otherwise the default/unnamed
@@ -53,7 +54,7 @@ namespace IntraDotNet.DapperExtensions.Context
         /// <param name="configureOptions">The action to configure the Dapper context options.</param>
         /// <returns>The service collection with the Dapper context registered.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="configureOptions"/> is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when the connection string is not configured when the context is resolved.</exception>
+        /// <exception cref="OptionsValidationException">Thrown when the connection string is not configured when the context is resolved.</exception>
         /// <remarks>
         /// The context is registered as a scoped service. The configuration action configures named options
         /// keyed by <typeparamref name="TDapperContext"/>; no fallback to default/unnamed options is performed.
@@ -81,7 +82,7 @@ namespace IntraDotNet.DapperExtensions.Context
         /// <param name="configureOptions">The action to configure the Dapper context options.</param>
         /// <returns>The service collection with the Dapper context registered.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="configureOptions"/> is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when the connection string is not configured when the context is resolved.</exception>
+        /// <exception cref="OptionsValidationException">Thrown when the connection string is not configured when the context is resolved.</exception>
         /// <remarks>
         /// The context is registered as a scoped service under <typeparamref name="TIDapperContext"/>.
         /// The configuration action configures named options keyed by <typeparamref name="TDapperContext"/>;
@@ -119,7 +120,8 @@ namespace IntraDotNet.DapperExtensions.Context
         /// <param name="configureOptions">The action to configure the Dapper context options.</param>
         /// <returns>The service collection with the Dapper context registered.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/>, <paramref name="optionsName"/>, or <paramref name="configureOptions"/> is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when <paramref name="optionsName"/> is empty or whitespace, or when the connection string is not configured when the context is resolved.</exception>
+        /// <exception cref="ArgumentException">Thrown when <paramref name="optionsName"/> is empty or whitespace.</exception>
+        /// <exception cref="OptionsValidationException">Thrown when the connection string is not configured when the context is resolved.</exception>
         /// <remarks>
         /// The context is registered as a scoped service under <typeparamref name="TIDapperContext"/>.
         /// The configuration action configures named options under <paramref name="optionsName"/>; no fallback to
@@ -159,7 +161,7 @@ namespace IntraDotNet.DapperExtensions.Context
         /// <typeparam name="TDapperContext">The type of the Dapper context to register.</typeparam>
         /// <param name="services">The service collection to register the Dapper context with.</param>
         /// <returns>The service collection with the Dapper context registered.</returns>
-        /// <exception cref="ArgumentException">Thrown when the connection string is not configured when the context is resolved.</exception>
+        /// <exception cref="OptionsValidationException">Thrown when the connection string is not configured when the context is resolved.</exception>
         /// <remarks>
         /// The context is registered as a scoped service under <typeparamref name="TIDapperContext"/>.
         /// Options are read from named options for <typeparamref name="TDapperContext"/> when configured;
@@ -190,7 +192,8 @@ namespace IntraDotNet.DapperExtensions.Context
         /// <param name="optionsName">The name of the <see cref="DapperContextOptions"/> instance to resolve.</param>
         /// <returns>The service collection with the Dapper context registered.</returns>
         /// <exception cref="ArgumentNullException">Thrown when <paramref name="services"/> or <paramref name="optionsName"/> is null.</exception>
-        /// <exception cref="ArgumentException">Thrown when <paramref name="optionsName"/> is empty or whitespace, or when the connection string is not configured when the context is resolved.</exception>
+        /// <exception cref="ArgumentException">Thrown when <paramref name="optionsName"/> is empty or whitespace.</exception>
+        /// <exception cref="OptionsValidationException">Thrown when the connection string is not configured when the context is resolved.</exception>
         /// <remarks>
         /// The context is registered as a scoped service under <typeparamref name="TIDapperContext"/>.
         /// Options are read from named options under <paramref name="optionsName"/> when configured; otherwise the
@@ -261,7 +264,7 @@ namespace IntraDotNet.DapperExtensions.Context
                     options = optionsSnapshot.Value;
                 }
 
-                ValidateOptions(options);
+                ValidateOptions(options, resolvedOptionsName, typeof(TDapperContext));
 
                 // Create the context through the cached activator. Contexts with a constructor
                 // accepting DapperContextOptions receive the options at construction time;
@@ -275,19 +278,26 @@ namespace IntraDotNet.DapperExtensions.Context
         }
 
         /// <summary>
-        /// This method validates the Dapper context options to ensure that the connection string is configured.
-        /// It throws an ArgumentException if the connection string is not configured.
+        /// Validates the Dapper context options to ensure that the connection string is configured.
+        /// It throws an <see cref="OptionsValidationException"/> if the connection string is not configured.
         /// </summary>
         /// <param name="options">The Dapper context options to validate.</param>
-        /// <exception cref="ArgumentException">Thrown when the connection string is not configured.</exception>
+        /// <param name="optionsName">The options name used by the registration.</param>
+        /// <param name="contextType">The context implementation type.</param>
+        /// <exception cref="OptionsValidationException">Thrown when the connection string is not configured.</exception>
         /// <remarks>
         /// This method is used to validate the Dapper context options.
         /// It ensures that the connection string is configured before creating a Dapper context.
         /// </remarks>
-        private static void ValidateOptions(DapperContextOptions options)
+        private static void ValidateOptions(DapperContextOptions options, string optionsName, Type contextType)
         {
             if (string.IsNullOrEmpty(options.ConnectionString))
-                throw new ArgumentException("Connection string is not configured.");
+            {
+                throw new OptionsValidationException(
+                    optionsName,
+                    typeof(DapperContextOptions),
+                    new[] { DapperContextValidation.GetMissingConnectionStringMessage(optionsName, contextType) });
+            }
         }
 
         /// <summary>

@@ -63,7 +63,7 @@ You can register your Dapper context in several ways. All registration overloads
 
 ### Startup validation
 
-When the application uses a host (for example `WebApplication` or the Generic Host), registered contexts are validated at host startup via `ValidateOnStart`. Each registration's effective options are checked (named options first, falling back to default/unnamed options for the no-configure overloads), so a missing connection string fails at startup instead of on the first request. Non-host scenarios (for example a plain `ServiceCollection` in tests) still validate when the context is resolved.
+When the application uses a host (for example `WebApplication` or the Generic Host), registered contexts are validated at host startup via `ValidateOnStart`. Each registration's effective options are checked (named options first, falling back to default/unnamed options for the no-configure overloads), so a missing connection string fails at startup instead of on the first request. Non-host scenarios (for example a plain `ServiceCollection` in tests) still validate when the context is resolved. Both paths throw `OptionsValidationException` when a connection string is not configured.
 
 ### 1. Using a configuration action (like EF Core)
 

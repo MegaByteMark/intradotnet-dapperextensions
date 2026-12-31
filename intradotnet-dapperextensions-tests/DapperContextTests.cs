@@ -110,12 +110,20 @@ public class DapperContextTests
         using ServiceProvider provider = services.BuildServiceProvider();
         using IServiceScope scope = provider.CreateScope();
 
-        Assert.Throws<ArgumentException>(() =>
+        OptionsValidationException exception = Assert.Throws<OptionsValidationException>(() =>
             scope.ServiceProvider.GetRequiredService<ITestDbDapperContext>());
+
+        Assert.Equal(
+            typeof(TestDbDapperContext).FullName ?? typeof(TestDbDapperContext).Name,
+            exception.OptionsName);
+        Assert.Equal(typeof(DapperContextOptions), exception.OptionsType);
+        Assert.Contains(
+            exception.Failures,
+            failure => failure.Contains(typeof(TestDbDapperContext).FullName!));
     }
 
     [Fact]
-    public void NoConfiguration_ThrowsArgumentException()
+    public void NoConfiguration_ThrowsOptionsValidationException()
     {
         IServiceCollection services = new ServiceCollection();
         services.AddDapperContext<ITestDbDapperContext, TestDbDapperContext>();
@@ -123,8 +131,15 @@ public class DapperContextTests
         using ServiceProvider provider = services.BuildServiceProvider();
         using IServiceScope scope = provider.CreateScope();
 
-        Assert.Throws<ArgumentException>(() =>
+        OptionsValidationException exception = Assert.Throws<OptionsValidationException>(() =>
             scope.ServiceProvider.GetRequiredService<ITestDbDapperContext>());
+
+        Assert.Equal(
+            typeof(TestDbDapperContext).FullName ?? typeof(TestDbDapperContext).Name,
+            exception.OptionsName);
+        Assert.Contains(
+            exception.Failures,
+            failure => failure.Contains(typeof(TestDbDapperContext).FullName!));
     }
 
     [Fact]
@@ -470,8 +485,14 @@ public class DapperContextTests
         using ServiceProvider provider = services.BuildServiceProvider();
         using IServiceScope scope = provider.CreateScope();
 
-        Assert.Throws<ArgumentException>(() =>
+        OptionsValidationException exception = Assert.Throws<OptionsValidationException>(() =>
             scope.ServiceProvider.GetRequiredService<ITestDbDapperContext>());
+
+        Assert.Equal("ReadDb", exception.OptionsName);
+        Assert.Contains(exception.Failures, failure => failure.Contains("ReadDb"));
+        Assert.Contains(
+            exception.Failures,
+            failure => failure.Contains(typeof(SharedImplementationDapperContext).FullName!));
     }
 
     [Fact]
@@ -660,6 +681,23 @@ public class DapperContextTests
         Assert.Contains(
             exception.Failures,
             failure => failure.Contains(typeof(SecondTestDbDapperContext).FullName!));
+    }
+
+    [Fact]
+    public async Task ResolutionAndStartupValidation_ReportSameFailureMessage()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddDapperContext<ITestDbDapperContext, TestDbDapperContext>(_ => { });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+
+        OptionsValidationException resolutionException = Assert.Throws<OptionsValidationException>(() =>
+            scope.ServiceProvider.GetRequiredService<ITestDbDapperContext>());
+        OptionsValidationException startupException = await Assert.ThrowsAsync<OptionsValidationException>(
+            () => ValidateStartupAsync(provider));
+
+        Assert.Equal(resolutionException.Failures, startupException.Failures);
     }
 
     private static async Task ValidateStartupAsync(IServiceProvider provider)
