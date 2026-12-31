@@ -30,7 +30,8 @@ namespace IntraDotNet.DapperExtensions.Context
         /// <exception cref="ArgumentNullException">Thrown when the connection string is null.</exception>
         public DapperContextOptions(string connectionString)
         {
-            ConnectionString = connectionString ?? throw new ArgumentNullException(nameof(connectionString));
+            ArgumentNullException.ThrowIfNull(connectionString);
+            ConnectionString = connectionString;
         }
     }
 }

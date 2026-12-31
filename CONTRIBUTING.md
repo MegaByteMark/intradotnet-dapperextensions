@@ -91,10 +91,10 @@ The workflow only runs for the `MegaByteMark/intradotnet-dapperextensions` repos
 The package version is defined in `intradotnet-dapperextensions/intradotnet-dapperextensions.csproj`:
 
 ```xml
-<Version>2.0.0</Version>
+<Version>3.0.0</Version>
 ```
 
-For a tag-triggered release, the tag must match the project version exactly, for example `v2.0.0` for `<Version>2.0.0</Version>`. The workflow also verifies that the version does not already exist on NuGet.
+For a tag-triggered release, the tag must match the project version exactly, for example `v3.0.0` for `<Version>3.0.0</Version>`. The workflow also verifies that the version does not already exist on NuGet.
 
 ### Required GitHub and NuGet configuration
 
@@ -113,8 +113,8 @@ Before the first release, configure:
 5. Create and push the matching tag:
 
    ```bash
-   git tag v2.0.0
-   git push origin v2.0.0
+   git tag v3.0.0
+   git push origin v3.0.0
    ```
 
 6. Approve the `nuget-release` environment deployment in GitHub Actions.

@@ -3,12 +3,14 @@ Utility library for Dapper to improve the development experience of common Dappe
 
 ## Supported Frameworks
 
-Version 2.0.0 targets:
+Version 3.0.0 targets:
 
 - `net10.0` (.NET 10)
 - `net11.0` (.NET 11)
 
 > **Breaking change in 2.0.0:** `netstandard2.0` support has been removed. Consumers targeting older frameworks should remain on the 1.x release line.
+
+> **Breaking change in 3.0.0:** Options validation now throws `OptionsValidationException` instead of `ArgumentException` when a connection string is not configured. Validation also runs at host startup via `ValidateOnStart`.
 
 ## Initializing a Dependency Injectable Context Wrapper for Dapper
 
@@ -46,6 +48,8 @@ public class LocalSqlDapperContext : DapperContext, ILocalSqlDapperContext
 }
 ```
 
+When the context is resolved from dependency injection, the library prefers a public constructor that accepts `DapperContextOptions` (optionally alongside other services resolved from dependency injection) and passes the configured options at construction time. A constructor that accepts `DapperContextOptions` should pass it to the base constructor (`: base(options)`) so `Options` is initialized. Contexts that only have a public parameterless constructor continue to work; the library creates them and applies the options via `Configure`. If a context has multiple public constructors accepting `DapperContextOptions`, mark the preferred one with `[ActivatorUtilitiesConstructor]`; otherwise the constructor with the most parameters is used. If tied, resolution throws `InvalidOperationException`. If the richest constructor's dependencies are not registered, resolution fails; mark a simpler constructor with `[ActivatorUtilitiesConstructor]` or register the dependencies. Context activation inspects constructors via reflection and compiles a delegate, so NativeAOT/trimming scenarios should preserve the context types' public constructors.
+
 ## Registering the Dapper Context in Dependency Injection
 
 You can register your Dapper context in several ways. All registration overloads register the context as a **scoped** service.
@@ -56,6 +60,12 @@ You can register your Dapper context in several ways. All registration overloads
 | `AddDapperContext<TDapperContext>()` | Reads named options for the implementation type, falling back to default/unnamed options when no connection string is configured. |
 | `AddDapperContext<TIDapperContext, TDapperContext>(Action<DapperContextOptions>)` | Registers under the interface and configures named options for the implementation type; no fallback to default options. |
 | `AddDapperContext<TIDapperContext, TDapperContext>()` | Registers under the interface and reads named options for the implementation type, falling back to default/unnamed options. |
+| `AddDapperContext<TIDapperContext, TDapperContext>(string optionsName, Action<DapperContextOptions>)` | Registers under the interface and configures named options under the explicit name; no fallback to default options. |
+| `AddDapperContext<TIDapperContext, TDapperContext>(string optionsName)` | Registers under the interface and reads named options under the explicit name, falling back to default/unnamed options. |
+
+### Startup validation
+
+When the application uses a host (for example `WebApplication` or the Generic Host), registered contexts are validated at host startup via `ValidateOnStart`. Each registration's effective options are checked (named options first, falling back to default/unnamed options for the no-configure overloads), so a missing connection string fails at startup instead of on the first request. Non-host scenarios (for example a plain `ServiceCollection` in tests) still validate when the context is resolved. Both paths throw `OptionsValidationException` when a connection string is not configured.
 
 ### 1. Using a configuration action (like EF Core)
 
@@ -87,6 +97,18 @@ builder.Services.AddDapperContext<LocalSqlDapperContext>(options =>
 {
     options.ConnectionString = builder.Configuration.GetConnectionString("LocalSql");
 });
+```
+
+When you register through an interface, only the interface is registered (matching standard Microsoft DI behaviour). If you also need to resolve the concrete type, add a forwarding registration:
+
+```csharp
+builder.Services.AddDapperContext<ILocalSqlDapperContext, LocalSqlDapperContext>(options =>
+{
+    options.ConnectionString = builder.Configuration.GetConnectionString("LocalSql");
+});
+
+builder.Services.AddScoped<LocalSqlDapperContext>(sp =>
+    (LocalSqlDapperContext)sp.GetRequiredService<ILocalSqlDapperContext>());
 ```
 
 The configure-action overload registers named options keyed by the implementation type. This allows multiple contexts to have different connection strings:
@@ -171,6 +193,33 @@ builder.Services.AddDapperContext<ILocalSqlDapperContext, LocalSqlDapperContext>
 ```
 
 The configure-action overloads are simpler for most cases; manual named options are mainly useful for advanced configuration scenarios.
+
+### 4. Registering the same implementation under multiple interfaces
+
+If the same context implementation is registered under more than one interface, pass an explicit options name to each registration so each interface resolves its own options:
+
+```csharp
+builder.Services.AddDapperContext<IReadDbDapperContext, SqlDapperContext>(
+    "ReadDb",
+    options => options.ConnectionString = builder.Configuration.GetConnectionString("ReadDb"));
+
+builder.Services.AddDapperContext<IWriteDbDapperContext, SqlDapperContext>(
+    "WriteDb",
+    options => options.ConnectionString = builder.Configuration.GetConnectionString("WriteDb"));
+```
+
+Without an explicit options name, options are keyed by the implementation type, so both registrations would share (and overwrite) the same options.
+
+You can also configure the named options manually and register the context without a configure action:
+
+```csharp
+builder.Services.Configure<DapperContextOptions>("ReadDb", options =>
+{
+    options.ConnectionString = builder.Configuration.GetConnectionString("ReadDb");
+});
+
+builder.Services.AddDapperContext<IReadDbDapperContext, SqlDapperContext>("ReadDb");
+```
 
 ## Injecting and Using the Dapper Context
 
