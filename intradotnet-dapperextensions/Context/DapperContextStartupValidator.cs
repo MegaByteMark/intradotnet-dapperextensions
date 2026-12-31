@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -14,14 +13,9 @@ namespace IntraDotNet.DapperExtensions.Context
     /// A scope is created for validation so options configured with scoped dependencies can be
     /// resolved the same way as at resolution time.
     /// </remarks>
-    internal sealed class DapperContextStartupValidator : IValidateOptions<DapperContextStartupValidationOptions>
+    internal sealed class DapperContextStartupValidator(IServiceScopeFactory scopeFactory) : IValidateOptions<DapperContextStartupValidationOptions>
     {
-        private readonly IServiceScopeFactory _scopeFactory;
-
-        public DapperContextStartupValidator(IServiceScopeFactory scopeFactory)
-        {
-            _scopeFactory = scopeFactory;
-        }
+        private readonly IServiceScopeFactory _scopeFactory = scopeFactory;
 
         /// <summary>
         /// Validates all registered Dapper context options.
@@ -51,7 +45,7 @@ namespace IntraDotNet.DapperExtensions.Context
 
                 if (!DapperContextValidation.HasConnectionString(effectiveOptions))
                 {
-                    failures ??= new List<string>();
+                    failures ??= [];
                     firstFailedOptionsName ??= registration.OptionsName;
                     failures.Add(DapperContextValidation.GetMissingConnectionStringMessage(
                         registration.OptionsName,

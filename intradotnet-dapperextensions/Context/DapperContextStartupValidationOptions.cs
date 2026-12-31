@@ -1,5 +1,3 @@
-using System.Collections.Generic;
-
 namespace IntraDotNet.DapperExtensions.Context
 {
     /// <summary>
@@ -10,6 +8,6 @@ namespace IntraDotNet.DapperExtensions.Context
         /// <summary>
         /// The registrations to validate at startup.
         /// </summary>
-        public List<DapperContextRegistration> Registrations { get; } = new();
+        public List<DapperContextRegistration> Registrations { get; } = [];
     }
 }

@@ -1,5 +1,3 @@
-using System;
-
 namespace IntraDotNet.DapperExtensions.Context
 {
     /// <summary>

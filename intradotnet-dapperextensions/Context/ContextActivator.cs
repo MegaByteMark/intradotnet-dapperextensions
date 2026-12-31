@@ -1,6 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
@@ -83,10 +80,9 @@ namespace IntraDotNet.DapperExtensions.Context
 
             // Prefer constructor injection: a public constructor that accepts DapperContextOptions
             // (optionally alongside other services resolved from dependency injection).
-            List<ConstructorInfo> optionsConstructors = typeof(TDapperContext).GetConstructors()
+            List<ConstructorInfo> optionsConstructors = [.. typeof(TDapperContext).GetConstructors()
                 .Where(constructor => constructor.GetParameters()
-                    .Any(parameter => parameter.ParameterType == typeof(DapperContextOptions)))
-                .ToList();
+                    .Any(parameter => parameter.ParameterType == typeof(DapperContextOptions)))];
 
             if (optionsConstructors.Count > 0)
             {
@@ -131,9 +127,7 @@ namespace IntraDotNet.DapperExtensions.Context
             error = null;
 
             // Honor [ActivatorUtilitiesConstructor] among constructors that accept DapperContextOptions.
-            List<ConstructorInfo> preferredConstructors = optionsConstructors
-                .Where(constructor => constructor.IsDefined(typeof(ActivatorUtilitiesConstructorAttribute), inherit: false))
-                .ToList();
+            List<ConstructorInfo> preferredConstructors = [.. optionsConstructors.Where(constructor => constructor.IsDefined(typeof(ActivatorUtilitiesConstructorAttribute), inherit: false))];
 
             if (preferredConstructors.Count == 1)
             {
@@ -151,9 +145,7 @@ namespace IntraDotNet.DapperExtensions.Context
             // constructor). ActivatorUtilities itself throws when multiple constructors accept the
             // provided arguments, so select one explicitly and build the factory for it below.
             int maxParameterCount = optionsConstructors.Max(constructor => constructor.GetParameters().Length);
-            List<ConstructorInfo> richestConstructors = optionsConstructors
-                .Where(constructor => constructor.GetParameters().Length == maxParameterCount)
-                .ToList();
+            List<ConstructorInfo> richestConstructors = [.. optionsConstructors.Where(constructor => constructor.GetParameters().Length == maxParameterCount)];
 
             if (richestConstructors.Count == 1)
             {
