@@ -18,9 +18,12 @@ namespace IntraDotNet.DapperExtensions.Context
     /// <para>
     /// When multiple public constructors accept <see cref="DapperContextOptions"/>, the constructor marked
     /// with <see cref="ActivatorUtilitiesConstructorAttribute"/> is preferred; otherwise the constructor with
-    /// the most parameters is used. If multiple constructors are marked with the attribute or have the same
-    /// number of parameters, resolution throws an <see cref="InvalidOperationException"/> asking the consumer
-    /// to mark the preferred constructor.
+    /// the most parameters is used. The attribute is only considered on constructors that accept
+    /// <see cref="DapperContextOptions"/>; constructors without that parameter are not used for constructor
+    /// injection. If multiple constructors are marked with the attribute or have the same number of parameters,
+    /// resolution throws an <see cref="InvalidOperationException"/> asking the consumer to mark the preferred
+    /// constructor. If the richest constructor's dependencies cannot be resolved, resolution fails; mark a
+    /// simpler constructor with the attribute or register the dependencies.
     /// </para>
     /// </remarks>
     internal static class ContextActivator<TDapperContext>
@@ -40,7 +43,7 @@ namespace IntraDotNet.DapperExtensions.Context
         // guarantees thread-safe initialization. The constructor inspection and factory
         // creation below therefore happen only once for each context type.
         private static readonly Func<IServiceProvider, DapperContextOptions, TDapperContext> Factory =
-            CreateFactory();
+            CreateFactorySafe();
 
         /// <summary>
         /// Creates a context instance using the cached factory.
@@ -51,14 +54,31 @@ namespace IntraDotNet.DapperExtensions.Context
         public static TDapperContext Create(IServiceProvider provider, DapperContextOptions options)
             => Factory(provider, options);
 
+        private static Func<IServiceProvider, DapperContextOptions, TDapperContext> CreateFactorySafe()
+        {
+            try
+            {
+                return CreateFactory();
+            }
+            catch (Exception exception)
+            {
+                // Never let factory construction fail inside the static initializer (which would
+                // surface as a TypeInitializationException); defer the error to resolution time.
+                return (provider, options) => throw new InvalidOperationException(
+                    $"Could not create Dapper context '{ContextTypeName}': {exception.Message}",
+                    exception);
+            }
+        }
+
         private static Func<IServiceProvider, DapperContextOptions, TDapperContext> CreateFactory()
         {
-            // Abstract context types cannot be instantiated. Return a delegate that throws a clear
-            // message when the context is resolved rather than letting Activator.CreateInstance throw.
+            // Abstract context types and interfaces cannot be instantiated. Return a delegate that
+            // throws a clear message when the context is resolved rather than letting
+            // Activator.CreateInstance throw.
             if (typeof(TDapperContext).IsAbstract)
             {
                 return (provider, options) => throw new InvalidOperationException(
-                    $"Could not create Dapper context '{ContextTypeName}' because it is abstract.");
+                    $"Could not create Dapper context '{ContextTypeName}' because it is abstract or an interface.");
             }
 
             // Prefer constructor injection: a public constructor that accepts DapperContextOptions
@@ -110,7 +130,7 @@ namespace IntraDotNet.DapperExtensions.Context
         {
             error = null;
 
-            // Honor [ActivatorUtilitiesConstructor] first, matching ActivatorUtilities behaviour.
+            // Honor [ActivatorUtilitiesConstructor] among constructors that accept DapperContextOptions.
             List<ConstructorInfo> preferredConstructors = optionsConstructors
                 .Where(constructor => constructor.IsDefined(typeof(ActivatorUtilitiesConstructorAttribute), inherit: false))
                 .ToList();

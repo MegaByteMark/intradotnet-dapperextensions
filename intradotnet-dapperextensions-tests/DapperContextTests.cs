@@ -803,6 +803,30 @@ public class DapperContextTests
     }
 
     [Fact]
+    public void NoConfigure_WhitespaceNamedConnectionString_FallsBackToDefaultOptions()
+    {
+        IServiceCollection services = new ServiceCollection();
+        string optionsName = typeof(TestDbDapperContext).FullName
+            ?? typeof(TestDbDapperContext).Name;
+        services.Configure<DapperContextOptions>(options =>
+        {
+            options.ConnectionString = FirstConnectionString;
+        });
+        services.Configure<DapperContextOptions>(optionsName, options =>
+        {
+            options.ConnectionString = "   ";
+        });
+        services.AddDapperContext<ITestDbDapperContext, TestDbDapperContext>();
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+
+        ITestDbDapperContext context = scope.ServiceProvider.GetRequiredService<ITestDbDapperContext>();
+        using DbConnection connection = context.GetDbConnection();
+        Assert.Equal(FirstConnectionString, connection.ConnectionString);
+    }
+
+    [Fact]
     public void WhitespaceConnectionString_ThrowsOptionsValidationException()
     {
         IServiceCollection services = new ServiceCollection();

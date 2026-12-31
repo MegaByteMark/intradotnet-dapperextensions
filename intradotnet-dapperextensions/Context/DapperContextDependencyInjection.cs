@@ -15,8 +15,16 @@ namespace IntraDotNet.DapperExtensions.Context
     /// <para>
     /// When the application uses a host (for example WebApplication or Generic Host), registered contexts are
     /// validated at host startup via <c>ValidateOnStart</c> so missing connection strings fail fast. Resolution-time
-    /// validation remains in place for non-host scenarios. Both paths throw <see cref="OptionsValidationException"/>
+    /// validation remains in place as a backstop in all scenarios. Both paths throw <see cref="OptionsValidationException"/>
     /// when a connection string is not configured.
+    /// </para>
+    /// <para>
+    /// Contexts are created through a public constructor accepting <see cref="DapperContextOptions"/> when one exists;
+    /// otherwise a public parameterless constructor is used and options are applied via <see cref="DapperContext.Configure"/>.
+    /// When multiple constructors accept <see cref="DapperContextOptions"/>, the constructor marked with
+    /// <c>ActivatorUtilitiesConstructorAttribute</c> is preferred; otherwise the constructor with the most parameters is used.
+    /// Resolution throws <see cref="InvalidOperationException"/> when the context type is abstract or an interface, has no
+    /// usable constructor, or has ambiguous constructors.
     /// </para>
     /// </remarks>
     public static class DapperContextDependencyInjection
@@ -30,7 +38,7 @@ namespace IntraDotNet.DapperExtensions.Context
         /// <exception cref="OptionsValidationException">Thrown when the connection string is not configured, either at host startup (when using a host) or when the context is resolved.</exception>
         /// <remarks>
         /// The context is registered as a scoped service. Options are read from named options for
-        /// <typeparamref name="TDapperContext"/>; when the named connection string is empty, the
+        /// <typeparamref name="TDapperContext"/>; when the named connection string is empty or whitespace, the
         /// default/unnamed <see cref="DapperContextOptions"/> are used as a fallback.
         /// <para>
         /// The context is created through a public constructor accepting <see cref="DapperContextOptions"/>
@@ -195,7 +203,7 @@ namespace IntraDotNet.DapperExtensions.Context
         /// <exception cref="OptionsValidationException">Thrown when the connection string is not configured, either at host startup (when using a host) or when the context is resolved.</exception>
         /// <remarks>
         /// The context is registered as a scoped service under <typeparamref name="TIDapperContext"/>.
-        /// Options are read from named options under <paramref name="optionsName"/>; when the named connection string is empty,
+        /// Options are read from named options under <paramref name="optionsName"/>; when the named connection string is empty or whitespace,
         /// the default/unnamed <see cref="DapperContextOptions"/> are used as a fallback. Use this overload when the same
         /// implementation type is registered under multiple interfaces and each registration needs its own options.
         /// <para>
@@ -240,13 +248,20 @@ namespace IntraDotNet.DapperExtensions.Context
             // Record this registration for startup validation. The validator checks the effective
             // options (named options, falling back to default options when allowed) when the host
             // starts, so misconfiguration fails fast instead of on first resolution. Resolution-time
-            // validation below remains as a backstop for non-host scenarios.
-            services.TryAddEnumerable(
-                ServiceDescriptor.Singleton<IValidateOptions<DapperContextStartupValidationOptions>, DapperContextStartupValidator>());
+            // validation below remains as a backstop in all scenarios.
             services.AddOptions<DapperContextStartupValidationOptions>()
                 .Configure(options => options.Registrations.Add(
-                    new DapperContextRegistration(resolvedOptionsName, typeof(TDapperContext), allowDefaultFallback)))
-                .ValidateOnStart();
+                    new DapperContextRegistration(resolvedOptionsName, typeof(TDapperContext), allowDefaultFallback)));
+
+            // Register the startup validator and ValidateOnStart once per service collection,
+            // regardless of how many contexts are registered.
+            if (!services.Any(descriptor =>
+                    descriptor.ServiceType == typeof(IValidateOptions<DapperContextStartupValidationOptions>)))
+            {
+                services.TryAddEnumerable(
+                    ServiceDescriptor.Singleton<IValidateOptions<DapperContextStartupValidationOptions>, DapperContextStartupValidator>());
+                services.AddOptions<DapperContextStartupValidationOptions>().ValidateOnStart();
+            }
 
             services.AddScoped<TIDapperContext, TDapperContext>(provider =>
             {
@@ -256,7 +271,7 @@ namespace IntraDotNet.DapperExtensions.Context
                 var optionsSnapshot = provider.GetRequiredService<IOptionsSnapshot<DapperContextOptions>>();
                 DapperContextOptions options = optionsSnapshot.Get(resolvedOptionsName);
 
-                if (string.IsNullOrEmpty(options.ConnectionString) && allowDefaultFallback)
+                if (!DapperContextValidation.HasConnectionString(options) && allowDefaultFallback)
                 {
                     options = optionsSnapshot.Value;
                 }
