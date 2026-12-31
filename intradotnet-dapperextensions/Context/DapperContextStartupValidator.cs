@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace IntraDotNet.DapperExtensions.Context
@@ -10,14 +11,16 @@ namespace IntraDotNet.DapperExtensions.Context
     /// Validation runs on the effective options: named options first, then the default/unnamed
     /// options when the registration allows fallback. This mirrors the options resolution
     /// performed when a context is created, so valid configurations are not rejected at startup.
+    /// A scope is created for validation so options configured with scoped dependencies can be
+    /// resolved the same way as at resolution time.
     /// </remarks>
     internal sealed class DapperContextStartupValidator : IValidateOptions<DapperContextStartupValidationOptions>
     {
-        private readonly IOptionsMonitor<DapperContextOptions> _optionsMonitor;
+        private readonly IServiceScopeFactory _scopeFactory;
 
-        public DapperContextStartupValidator(IOptionsMonitor<DapperContextOptions> optionsMonitor)
+        public DapperContextStartupValidator(IServiceScopeFactory scopeFactory)
         {
-            _optionsMonitor = optionsMonitor;
+            _scopeFactory = scopeFactory;
         }
 
         /// <summary>
@@ -28,31 +31,46 @@ namespace IntraDotNet.DapperExtensions.Context
         /// <returns>The validation result.</returns>
         public ValidateOptionsResult Validate(string? name, DapperContextStartupValidationOptions options)
         {
+            using IServiceScope scope = _scopeFactory.CreateScope();
+            IOptionsSnapshot<DapperContextOptions> optionsSnapshot =
+                scope.ServiceProvider.GetRequiredService<IOptionsSnapshot<DapperContextOptions>>();
+
             List<string>? failures = null;
+            string? firstFailedOptionsName = null;
 
             foreach (DapperContextRegistration registration in options.Registrations)
             {
                 // Resolve the same effective options the DI factory would use: named options
                 // first, falling back to the default/unnamed options when allowed.
-                DapperContextOptions effectiveOptions = _optionsMonitor.Get(registration.OptionsName);
+                DapperContextOptions effectiveOptions = optionsSnapshot.Get(registration.OptionsName);
 
-                if (string.IsNullOrEmpty(effectiveOptions.ConnectionString) && registration.AllowDefaultFallback)
+                if (!DapperContextValidation.HasConnectionString(effectiveOptions) && registration.AllowDefaultFallback)
                 {
-                    effectiveOptions = _optionsMonitor.Get(Options.DefaultName);
+                    effectiveOptions = optionsSnapshot.Value;
                 }
 
-                if (string.IsNullOrEmpty(effectiveOptions.ConnectionString))
+                if (!DapperContextValidation.HasConnectionString(effectiveOptions))
                 {
                     failures ??= new List<string>();
+                    firstFailedOptionsName ??= registration.OptionsName;
                     failures.Add(DapperContextValidation.GetMissingConnectionStringMessage(
                         registration.OptionsName,
-                        registration.ContextType));
+                        registration.ContextType,
+                        registration.AllowDefaultFallback));
                 }
             }
 
-            return failures is null
-                ? ValidateOptionsResult.Success
-                : ValidateOptionsResult.Fail(failures);
+            if (failures is not null)
+            {
+                // Throw OptionsValidationException with the DapperContextOptions type and the first
+                // failing registration's options name so startup and resolution-time exceptions match.
+                throw new OptionsValidationException(
+                    firstFailedOptionsName!,
+                    typeof(DapperContextOptions),
+                    failures);
+            }
+
+            return ValidateOptionsResult.Success;
         }
     }
 }

@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Options;
 
 namespace IntraDotNet.DapperExtensions.Context
 {
@@ -14,17 +14,28 @@ namespace IntraDotNet.DapperExtensions.Context
     /// <remarks>
     /// The factory delegate is built once per closed <typeparamref name="TDapperContext"/> type and
     /// cached in a static field. Reflection is only used during that one-time initialization;
-    /// resolving a context afterwards is a plain delegate call.
+    /// resolving a context afterwards is a compiled delegate call.
     /// <para>
     /// When multiple public constructors accept <see cref="DapperContextOptions"/>, the constructor marked
     /// with <see cref="ActivatorUtilitiesConstructorAttribute"/> is preferred; otherwise the constructor with
-    /// the most parameters is used. If multiple constructors have the same number of parameters, resolution
-    /// throws an <see cref="InvalidOperationException"/> asking the consumer to mark the preferred constructor.
+    /// the most parameters is used. If multiple constructors are marked with the attribute or have the same
+    /// number of parameters, resolution throws an <see cref="InvalidOperationException"/> asking the consumer
+    /// to mark the preferred constructor.
     /// </para>
     /// </remarks>
     internal static class ContextActivator<TDapperContext>
         where TDapperContext : class, IDapperContext
     {
+        private static readonly string ContextTypeName =
+            typeof(TDapperContext).FullName ?? typeof(TDapperContext).Name;
+
+        // ResolveServiceMethod must be initialized before Factory because CreateFactory uses it
+        // while building the compiled delegate (static field initializers run in textual order).
+        private static readonly MethodInfo ResolveServiceMethod =
+            typeof(ContextActivator<TDapperContext>).GetMethod(
+                nameof(ResolveService),
+                BindingFlags.NonPublic | BindingFlags.Static)!;
+
         // A static field on a generic type is initialized once per closed type, and the CLR
         // guarantees thread-safe initialization. The constructor inspection and factory
         // creation below therefore happen only once for each context type.
@@ -42,6 +53,14 @@ namespace IntraDotNet.DapperExtensions.Context
 
         private static Func<IServiceProvider, DapperContextOptions, TDapperContext> CreateFactory()
         {
+            // Abstract context types cannot be instantiated. Return a delegate that throws a clear
+            // message when the context is resolved rather than letting Activator.CreateInstance throw.
+            if (typeof(TDapperContext).IsAbstract)
+            {
+                return (provider, options) => throw new InvalidOperationException(
+                    $"Could not create Dapper context '{ContextTypeName}' because it is abstract.");
+            }
+
             // Prefer constructor injection: a public constructor that accepts DapperContextOptions
             // (optionally alongside other services resolved from dependency injection).
             List<ConstructorInfo> optionsConstructors = typeof(TDapperContext).GetConstructors()
@@ -81,7 +100,7 @@ namespace IntraDotNet.DapperExtensions.Context
             // message when the context is resolved rather than failing inside the static
             // initializer (which would surface as a TypeInitializationException).
             return (provider, options) => throw new InvalidOperationException(
-                $"Could not create Dapper context '{typeof(TDapperContext).FullName}'. " +
+                $"Could not create Dapper context '{ContextTypeName}'. " +
                 $"Add a public constructor accepting {nameof(DapperContextOptions)} or a public parameterless constructor.");
         }
 
@@ -103,14 +122,14 @@ namespace IntraDotNet.DapperExtensions.Context
 
             if (preferredConstructors.Count > 1)
             {
-                error = $"Multiple constructors on Dapper context '{typeof(TDapperContext).FullName}' are marked with " +
+                error = $"Multiple constructors on Dapper context '{ContextTypeName}' are marked with " +
                         $"[{nameof(ActivatorUtilitiesConstructorAttribute)}]. Mark only one constructor as preferred.";
                 return null;
             }
 
             // Otherwise prefer the constructor with the most parameters (the richest injectable
             // constructor). ActivatorUtilities itself throws when multiple constructors accept the
-            // provided arguments, so select one explicitly and disambiguate the factory below.
+            // provided arguments, so select one explicitly and build the factory for it below.
             int maxParameterCount = optionsConstructors.Max(constructor => constructor.GetParameters().Length);
             List<ConstructorInfo> richestConstructors = optionsConstructors
                 .Where(constructor => constructor.GetParameters().Length == maxParameterCount)
@@ -121,7 +140,7 @@ namespace IntraDotNet.DapperExtensions.Context
                 return richestConstructors[0];
             }
 
-            error = $"Multiple public constructors on Dapper context '{typeof(TDapperContext).FullName}' accept " +
+            error = $"Multiple public constructors on Dapper context '{ContextTypeName}' accept " +
                     $"{nameof(DapperContextOptions)} with the same number of parameters. " +
                     $"Mark the preferred constructor with [{nameof(ActivatorUtilitiesConstructorAttribute)}] " +
                     "or remove the ambiguity.";
@@ -132,77 +151,90 @@ namespace IntraDotNet.DapperExtensions.Context
             ConstructorInfo constructor)
         {
             ParameterInfo[] parameters = constructor.GetParameters();
+            ParameterExpression providerParameter = Expression.Parameter(typeof(IServiceProvider), "provider");
+            ParameterExpression optionsParameter = Expression.Parameter(typeof(DapperContextOptions), "options");
+            Expression[] arguments = new Expression[parameters.Length];
 
-            // Passing every parameter type of the selected constructor ensures ActivatorUtilities
-            // selects that exact constructor. Passing only DapperContextOptions would match every
-            // constructor that accepts options and trigger its ambiguity error.
-            Type[] argumentTypes = parameters.Select(parameter => parameter.ParameterType).ToArray();
-
-            ObjectFactory factory;
-            try
+            // Inspect constructor parameter metadata once and build a compiled delegate that
+            // invokes the selected constructor directly. This avoids ActivatorUtilities'
+            // constructor-ambiguity rules and per-resolution reflection lookups.
+            for (int i = 0; i < parameters.Length; i++)
             {
-                factory = ActivatorUtilities.CreateFactory(typeof(TDapperContext), argumentTypes);
-            }
-            catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
-            {
-                return (provider, options) => throw new InvalidOperationException(
-                    $"Could not create Dapper context '{typeof(TDapperContext).FullName}': {exception.Message}",
-                    exception);
-            }
+                ParameterInfo parameter = parameters[i];
+                Type parameterType = parameter.ParameterType;
 
-            return (provider, options) =>
-            {
-                object?[] arguments = new object?[parameters.Length];
-
-                for (int i = 0; i < parameters.Length; i++)
+                if (parameterType == typeof(DapperContextOptions))
                 {
-                    ParameterInfo parameter = parameters[i];
-                    Type parameterType = parameter.ParameterType;
-
-                    if (parameterType == typeof(DapperContextOptions))
-                    {
-                        arguments[i] = options;
-                    }
-                    else if (parameterType == typeof(IServiceProvider))
-                    {
-                        arguments[i] = provider;
-                    }
-                    else
-                    {
-                        arguments[i] = ResolveArgument(provider, parameter);
-                    }
+                    arguments[i] = optionsParameter;
                 }
+                else if (parameterType == typeof(IServiceProvider))
+                {
+                    arguments[i] = providerParameter;
+                }
+                else
+                {
+                    FromKeyedServicesAttribute? keyedAttribute =
+                        parameter.GetCustomAttribute<FromKeyedServicesAttribute>(inherit: false);
+                    object? serviceKey = keyedAttribute?.Key;
+                    bool hasDefaultValue = parameter.HasDefaultValue;
+                    object? defaultValue = hasDefaultValue ? parameter.DefaultValue : null;
 
-                return (TDapperContext)factory(provider, arguments);
-            };
+                    // ResolveService(provider, parameterType, serviceKey, hasDefaultValue, defaultValue)
+                    Expression resolveCall = Expression.Call(
+                        ResolveServiceMethod,
+                        providerParameter,
+                        Expression.Constant(parameterType, typeof(Type)),
+                        ToObjectExpression(serviceKey),
+                        Expression.Constant(hasDefaultValue, typeof(bool)),
+                        ToObjectExpression(defaultValue));
+
+                    arguments[i] = Expression.Convert(resolveCall, parameterType);
+                }
+            }
+
+            NewExpression newExpression = Expression.New(constructor, arguments);
+            return Expression.Lambda<Func<IServiceProvider, DapperContextOptions, TDapperContext>>(
+                newExpression,
+                providerParameter,
+                optionsParameter).Compile();
         }
 
-        private static object? ResolveArgument(IServiceProvider provider, ParameterInfo parameter)
+        private static Expression ToObjectExpression(object? value)
         {
-            Type parameterType = parameter.ParameterType;
-
-            // Support [FromKeyedServices] the same way ActivatorUtilities does.
-            FromKeyedServicesAttribute? keyedAttribute =
-                parameter.GetCustomAttribute<FromKeyedServicesAttribute>(inherit: false);
-            if (keyedAttribute is not null && keyedAttribute.Key is not null)
+            if (value is null)
             {
-                return provider.GetRequiredKeyedService(parameterType, keyedAttribute.Key);
+                return Expression.Constant(null, typeof(object));
             }
 
-            object? value = provider.GetService(parameterType);
+            Expression constant = Expression.Constant(value);
+            return constant.Type == typeof(object) ? constant : Expression.Convert(constant, typeof(object));
+        }
+
+        private static object? ResolveService(
+            IServiceProvider provider,
+            Type serviceType,
+            object? serviceKey,
+            bool hasDefaultValue,
+            object? defaultValue)
+        {
+            object? value = serviceKey is not null
+                ? provider.GetKeyedService(serviceType, serviceKey)
+                : provider.GetService(serviceType);
+
             if (value is not null)
             {
                 return value;
             }
 
-            if (parameter.HasDefaultValue)
+            if (hasDefaultValue)
             {
-                return parameter.DefaultValue;
+                return defaultValue;
             }
 
             throw new InvalidOperationException(
-                $"Unable to resolve service for type '{parameterType}' while attempting to activate " +
-                $"'{typeof(TDapperContext).FullName}'.");
+                serviceKey is not null
+                    ? $"Unable to resolve keyed service for type '{serviceType}' (key '{serviceKey}') while attempting to activate '{ContextTypeName}'."
+                    : $"Unable to resolve service for type '{serviceType}' while attempting to activate '{ContextTypeName}'.");
         }
     }
 }

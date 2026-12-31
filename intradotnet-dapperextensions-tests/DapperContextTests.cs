@@ -560,6 +560,10 @@ public class DapperContextTests
         OptionsValidationException exception = await Assert.ThrowsAsync<OptionsValidationException>(
             () => ValidateStartupAsync(provider));
 
+        Assert.Equal(
+            typeof(TestDbDapperContext).FullName ?? typeof(TestDbDapperContext).Name,
+            exception.OptionsName);
+        Assert.Equal(typeof(DapperContextOptions), exception.OptionsType);
         Assert.Contains(
             exception.Failures,
             failure => failure.Contains(typeof(TestDbDapperContext).FullName!));
@@ -658,6 +662,8 @@ public class DapperContextTests
         OptionsValidationException exception = await Assert.ThrowsAsync<OptionsValidationException>(
             () => ValidateStartupAsync(provider));
 
+        Assert.Equal("WriteDb", exception.OptionsName);
+        Assert.Equal(typeof(DapperContextOptions), exception.OptionsType);
         Assert.Contains(exception.Failures, failure => failure.Contains("WriteDb"));
         Assert.DoesNotContain(exception.Failures, failure => failure.Contains("ReadDb"));
     }
@@ -738,6 +744,95 @@ public class DapperContextTests
             scope.ServiceProvider.GetRequiredService<ITestDbDapperContext>());
 
         Assert.Contains("ActivatorUtilitiesConstructor", exception.Message);
+    }
+
+    [Fact]
+    public void ContextWithKeyedServiceDefault_UsesDefaultWhenKeyedServiceMissing()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddDapperContext<ITestDbDapperContext, KeyedDefaultConstructorDapperContext>(options =>
+        {
+            options.ConnectionString = FirstConnectionString;
+        });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+
+        KeyedDefaultConstructorDapperContext context = Assert.IsType<KeyedDefaultConstructorDapperContext>(
+            scope.ServiceProvider.GetRequiredService<ITestDbDapperContext>());
+
+        Assert.Null(context.Dependency);
+    }
+
+    [Fact]
+    public void ContextWithDuplicateDependencyParameters_ResolvesBothParameters()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddSingleton<ITestDependency, TestDependency>();
+        services.AddDapperContext<ITestDbDapperContext, DuplicateDependencyConstructorDapperContext>(options =>
+        {
+            options.ConnectionString = FirstConnectionString;
+        });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+
+        DuplicateDependencyConstructorDapperContext context = Assert.IsType<DuplicateDependencyConstructorDapperContext>(
+            scope.ServiceProvider.GetRequiredService<ITestDbDapperContext>());
+
+        Assert.IsType<TestDependency>(context.First);
+        Assert.Same(context.First, context.Second);
+    }
+
+    [Fact]
+    public void AbstractContext_ThrowsHelpfulInvalidOperationException()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddDapperContext<ITestDbDapperContext, AbstractDapperContext>(options =>
+        {
+            options.ConnectionString = FirstConnectionString;
+        });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+            scope.ServiceProvider.GetRequiredService<ITestDbDapperContext>());
+
+        Assert.Contains("abstract", exception.Message);
+    }
+
+    [Fact]
+    public void WhitespaceConnectionString_ThrowsOptionsValidationException()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddDapperContext<ITestDbDapperContext, TestDbDapperContext>(options =>
+        {
+            options.ConnectionString = "   ";
+        });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+
+        Assert.Throws<OptionsValidationException>(() =>
+            scope.ServiceProvider.GetRequiredService<ITestDbDapperContext>());
+    }
+
+    [Fact]
+    public async Task StartupValidation_WithScopedConfigureDependency_Succeeds()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddScoped<ITestDependency, TestDependency>();
+        services.AddOptions<DapperContextOptions>()
+            .Configure<ITestDependency>((options, dependency) =>
+            {
+                options.ConnectionString = FirstConnectionString;
+            });
+        services.AddDapperContext<ITestDbDapperContext, TestDbDapperContext>();
+
+        using ServiceProvider provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateScopes = true });
+        await ValidateStartupAsync(provider);
     }
 
     [Fact]
