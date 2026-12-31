@@ -99,11 +99,12 @@ namespace IntraDotNet.DapperExtensions.Context
             where TDapperContext : class, IDapperContext, TIDapperContext
             where TIDapperContext : class, IDapperContext
         {
-            if (services == null) throw new ArgumentNullException(nameof(services));
-            if (configureOptions == null) throw new ArgumentNullException(nameof(configureOptions));
+            ArgumentNullException.ThrowIfNull(services);
+            ArgumentNullException.ThrowIfNull(configureOptions);
 
             string optionsName = GetOptionsKey<TDapperContext>();
             services.Configure(optionsName, configureOptions);
+
             return AddDapperContextInternal<TIDapperContext, TDapperContext>(services, allowDefaultFallback: false);
         }
 
@@ -138,11 +139,13 @@ namespace IntraDotNet.DapperExtensions.Context
             where TDapperContext : class, IDapperContext, TIDapperContext
             where TIDapperContext : class, IDapperContext
         {
-            if (services == null) throw new ArgumentNullException(nameof(services));
+            ArgumentNullException.ThrowIfNull(services);
+            ArgumentNullException.ThrowIfNull(configureOptions);
+
             ValidateOptionsName(optionsName);
-            if (configureOptions == null) throw new ArgumentNullException(nameof(configureOptions));
 
             services.Configure(optionsName, configureOptions);
+
             return AddDapperContextInternal<TIDapperContext, TDapperContext>(
                 services,
                 allowDefaultFallback: false,
@@ -173,7 +176,8 @@ namespace IntraDotNet.DapperExtensions.Context
             where TDapperContext : class, IDapperContext, TIDapperContext
             where TIDapperContext : class, IDapperContext
         {
-            if (services == null) throw new ArgumentNullException(nameof(services));
+            ArgumentNullException.ThrowIfNull(services);
+
             return AddDapperContextInternal<TIDapperContext, TDapperContext>(services);
         }
 
@@ -205,7 +209,7 @@ namespace IntraDotNet.DapperExtensions.Context
             where TDapperContext : class, IDapperContext, TIDapperContext
             where TIDapperContext : class, IDapperContext
         {
-            if (services == null) throw new ArgumentNullException(nameof(services));
+            ArgumentNullException.ThrowIfNull(services);
             ValidateOptionsName(optionsName);
 
             return AddDapperContextInternal<TIDapperContext, TDapperContext>(services, optionsName: optionsName);
@@ -246,8 +250,6 @@ namespace IntraDotNet.DapperExtensions.Context
 
             services.AddScoped<TIDapperContext, TDapperContext>(provider =>
             {
-                if (provider == null) throw new ArgumentNullException(nameof(provider));
-
                 // Retrieve the Dapper context options from the service provider.
                 // This assumes that the options have been configured previously.
                 // If the options are not configured, an exception will be thrown.
@@ -296,7 +298,8 @@ namespace IntraDotNet.DapperExtensions.Context
         /// <exception cref="ArgumentException">Thrown when <paramref name="optionsName"/> is empty or whitespace.</exception>
         private static void ValidateOptionsName(string optionsName)
         {
-            if (optionsName == null) throw new ArgumentNullException(nameof(optionsName));
+            ArgumentNullException.ThrowIfNull(optionsName);
+
             if (string.IsNullOrWhiteSpace(optionsName))
                 throw new ArgumentException("Options name cannot be empty or whitespace.", nameof(optionsName));
         }

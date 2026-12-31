@@ -57,7 +57,8 @@ namespace IntraDotNet.DapperExtensions.Context
         [MemberNotNull(nameof(Options))]
         public IDapperContext Configure(DapperContextOptions options)
         {
-            Options = options ?? throw new ArgumentNullException(nameof(options));
+            ArgumentNullException.ThrowIfNull(options);
+            Options = options;
 
             return this;
         }
