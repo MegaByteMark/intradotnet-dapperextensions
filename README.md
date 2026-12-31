@@ -48,7 +48,7 @@ public class LocalSqlDapperContext : DapperContext, ILocalSqlDapperContext
 }
 ```
 
-When the context is resolved from dependency injection, the library prefers a public constructor that accepts `DapperContextOptions` (optionally alongside other services resolved from dependency injection) and passes the configured options at construction time. Contexts that only have a public parameterless constructor continue to work; the library creates them and applies the options via `Configure`.
+When the context is resolved from dependency injection, the library prefers a public constructor that accepts `DapperContextOptions` (optionally alongside other services resolved from dependency injection) and passes the configured options at construction time. Contexts that only have a public parameterless constructor continue to work; the library creates them and applies the options via `Configure`. If a context has multiple public constructors accepting `DapperContextOptions`, mark the preferred one with `[ActivatorUtilitiesConstructor]`; otherwise the constructor with the most parameters is used.
 
 ## Registering the Dapper Context in Dependency Injection
 

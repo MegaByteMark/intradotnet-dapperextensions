@@ -684,6 +684,63 @@ public class DapperContextTests
     }
 
     [Fact]
+    public void ContextWithMultipleOptionsConstructors_UsesRichestConstructor()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddSingleton<ITestDependency, TestDependency>();
+        services.AddDapperContext<ITestDbDapperContext, OverloadedConstructorDapperContext>(options =>
+        {
+            options.ConnectionString = FirstConnectionString;
+        });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+
+        OverloadedConstructorDapperContext context = Assert.IsType<OverloadedConstructorDapperContext>(
+            scope.ServiceProvider.GetRequiredService<ITestDbDapperContext>());
+
+        Assert.True(context.UsedOptionsAndDependencyConstructor);
+        Assert.IsType<TestDependency>(context.Dependency);
+    }
+
+    [Fact]
+    public void ContextWithPreferredConstructorAttribute_UsesMarkedConstructor()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddSingleton<ITestDependency, TestDependency>();
+        services.AddDapperContext<ISecondTestDbDapperContext, PreferredConstructorDapperContext>(options =>
+        {
+            options.ConnectionString = FirstConnectionString;
+        });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+
+        PreferredConstructorDapperContext context = Assert.IsType<PreferredConstructorDapperContext>(
+            scope.ServiceProvider.GetRequiredService<ISecondTestDbDapperContext>());
+
+        Assert.True(context.UsedPreferredConstructor);
+    }
+
+    [Fact]
+    public void ContextWithAmbiguousOptionsConstructors_ThrowsHelpfulInvalidOperationException()
+    {
+        IServiceCollection services = new ServiceCollection();
+        services.AddDapperContext<ITestDbDapperContext, AmbiguousConstructorDapperContext>(options =>
+        {
+            options.ConnectionString = FirstConnectionString;
+        });
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        using IServiceScope scope = provider.CreateScope();
+
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
+            scope.ServiceProvider.GetRequiredService<ITestDbDapperContext>());
+
+        Assert.Contains("ActivatorUtilitiesConstructor", exception.Message);
+    }
+
+    [Fact]
     public async Task ResolutionAndStartupValidation_ReportSameFailureMessage()
     {
         IServiceCollection services = new ServiceCollection();
